@@ -15,6 +15,11 @@ export class GameHUD {
     this.root.innerHTML = `
       <div class="damage-vignette" data-el="damage"></div>
 
+      <div class="compass" data-el="compass" aria-hidden="true">
+        <div class="compass__heading" data-el="heading">N</div>
+        <div class="compass__markers" data-el="compassMarkers"></div>
+      </div>
+
       <div class="hud-wave" data-el="waveBox">
         <div class="hud-wave__num" data-el="wave">WAVE 1</div>
         <div class="hud-wave__sub" data-el="remaining">5 ZOMBIES</div>
@@ -103,6 +108,8 @@ export class GameHUD {
       reviveBtn: this.root.querySelector('[data-el="reviveBtn"]'),
       toast: this.root.querySelector('[data-el="toast"]'),
       grenades: this.root.querySelector('[data-el="grenades"]'),
+      heading: this.root.querySelector('[data-el="heading"]'),
+      compassMarkers: this.root.querySelector('[data-el="compassMarkers"]'),
     };
 
     this.toastTimer = 0;
@@ -161,6 +168,35 @@ export class GameHUD {
       const pct = Math.max(0, Math.min(100, (boss.hp / boss.maxHp) * 100));
       this.els.bossFill.style.width = `${pct}%`;
     }
+  }
+
+  updateCompass(playerPos, playerYaw, markers = []) {
+    // Convert Three.js yaw to compass cardinal direction
+    const dirs = ['N', 'NW', 'W', 'SW', 'S', 'SE', 'E', 'NE'];
+    const norm = (((playerYaw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2));
+    const idx = Math.round((norm / (Math.PI * 2)) * 8) % 8;
+    this.els.heading.textContent = dirs[idx];
+
+    const forwardX = -Math.sin(playerYaw);
+    const forwardZ = -Math.cos(playerYaw);
+    const rightX = Math.cos(playerYaw);
+    const rightZ = -Math.sin(playerYaw);
+
+    let html = '';
+    for (let i = 0; i < markers.length; i++) {
+      const m = markers[i];
+      const dx = m.x - playerPos.x;
+      const dz = m.z - playerPos.z;
+      const len = Math.hypot(dx, dz) || 1;
+      const nx = dx / len;
+      const nz = dz / len;
+      const fwdDot = nx * forwardX + nz * forwardZ;
+      if (fwdDot < -0.15) continue;
+      const rightDot = nx * rightX + nz * rightZ;
+      const leftPct = Math.max(6, Math.min(94, 50 + rightDot * 44));
+      html += `<i class="compass__dot is-${m.kind}" style="left:${leftPct.toFixed(1)}%">${m.symbol || ''}</i>`;
+    }
+    this.els.compassMarkers.innerHTML = html;
   }
 
   setGrenades(count) {

@@ -960,7 +960,7 @@ function stepSimulation(dt) {
     touchControls.update();
   }
   player.update(dt, zones.getTerrainHeight);
-  zones.update(dt, player.position);
+  zones.update(dt, player.position, !!zombies.getBossState());
   // Downed bleed-out countdown & pulsing red vignette
   if (isDowned && !isGameOver) {
     bleedTimer = Math.max(0, bleedTimer - dt);
@@ -1042,6 +1042,31 @@ function stepSimulation(dt) {
   grenades.update(dt);
   pings.update(dt);
   gameHud.setBossHealth(zombies.getBossState());
+
+  // Update sleek top-center tactical compass markers (teammates, pings, Brute Boss)
+  const compassMarkers = [];
+  for (const r of remotePlayers.remotes.values()) {
+    compassMarkers.push({
+      x: r.targetPos.x,
+      z: r.targetPos.z,
+      kind: r.isDowned ? 'downed' : 'mate',
+      symbol: r.isDowned ? '+' : '',
+    });
+  }
+  for (const p of pings.pings) {
+    compassMarkers.push({
+      x: p.container.position.x,
+      z: p.container.position.z,
+      kind: 'ping',
+      symbol: '◆',
+    });
+  }
+  for (const z of zombies.zombies) {
+    if (z.type === 'brute' && z.state !== 'dead') {
+      compassMarkers.push({ x: z.x, z: z.z, kind: 'boss', symbol: '☠' });
+    }
+  }
+  gameHud.updateCompass(player.position, player.yaw, compassMarkers);
 
   // Auto-collect glowing in-house Ammo & Medkit pickups
   if (hasStarted && !isGameOver && !isDowned && !isPaused) {

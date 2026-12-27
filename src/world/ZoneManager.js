@@ -45,7 +45,7 @@ export class ZoneManager {
   }
 
   getTerrainHeight = (x, z) => {
-    return this.map.getTerrainHeight(x, z);
+    return this.map.getWalkableHeight(x, z);
   };
 
   collides(x, z, radius = 0.38) {
@@ -193,6 +193,7 @@ export class ZoneManager {
       this.moonLight.shadow.map?.dispose();
       this.moonLight.shadow.map = null;
     }
+    this.map.setQualityShadows(preset.shadows);
   }
 
   getColliders() {
@@ -219,7 +220,7 @@ export class ZoneManager {
     this.stormSky.triggerLightning();
   }
 
-  update(dt, playerPosition) {
+  update(dt, playerPosition, horrorBoost = false) {
     this.elapsed += dt;
 
     // Hysteresis around any house doorway prevents rapid toggling
@@ -249,7 +250,7 @@ export class ZoneManager {
     this.scene.fog.density += (targetDensity - this.scene.fog.density) * blend;
 
     this.stormSky.update(dt, playerPosition);
-    this.map.update(this.elapsed);
+    this.map.update(this.elapsed, playerPosition, horrorBoost || this.stormSky.lightningTimer >= 0);
 
     if (this.grass.group.visible) {
       this.grass.update(dt, playerPosition);
