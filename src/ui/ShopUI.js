@@ -163,10 +163,11 @@ export class ShopUI {
   _renderWeapons() {
     const wId = this.selectedWeapon;
     const up = this.profile.data.weaponUpgrades[wId];
+    const owned = this.profile.hasWeapon(wId);
     const maxLvl = Math.max(up.damageLvl, up.magLvl, up.reloadLvl);
     const stats = [
       { key: 'damageLvl', label: 'DAMAGE', desc: '+22% per lvl' },
-      { key: 'magLvl', label: 'MAG SIZE', desc: wId === 'shotgun' ? '+2 shells' : '+4 rounds' },
+      { key: 'magLvl', label: 'MAG SIZE', desc: wId === 'shotgun' ? '+2 shells' : wId === 'rifle' ? '+6 rounds' : '+4 rounds' },
       { key: 'reloadLvl', label: 'RELOAD', desc: '-16% time' },
     ];
 
@@ -174,7 +175,24 @@ export class ShopUI {
       <div class="shop-subtabs">
         <button type="button" class="shop-subtab ${wId === 'pistol' ? 'is-active' : ''}" data-w="pistol">PISTOL</button>
         <button type="button" class="shop-subtab ${wId === 'shotgun' ? 'is-active' : ''}" data-w="shotgun">SHOTGUN</button>
+        <button type="button" class="shop-subtab ${wId === 'rifle' ? 'is-active' : ''}" data-w="rifle">${this.profile.hasWeapon('rifle') ? 'ASSAULT RIFLE' : '🔒 RIFLE'}</button>
       </div>
+
+      ${
+        !owned
+          ? `
+        <div class="shop-upgrade-row">
+          <div>
+            <div class="shop-upgrade-row__name">FULL-AUTO ASSAULT RIFLE</div>
+            <div class="shop-upgrade-row__desc">~9.5 rps full-auto · 30-round mag · 120 reserve</div>
+          </div>
+          <button type="button" class="shop-buy-btn" data-unlock-rifle="1" ${this.profile.coins < 250 ? 'disabled' : ''}>
+            UNLOCK • 250
+          </button>
+        </div>
+      `
+          : ''
+      }
 
       <div class="shop-attachments">
         <span class="${maxLvl >= 2 ? 'is-unlocked' : ''}">LVL 2: EXT MAG</span>
@@ -232,6 +250,18 @@ export class ShopUI {
         e.stopPropagation();
         this.selectedWeapon = btn.dataset.w;
         this.render();
+      });
+    });
+
+    this.els.content.querySelectorAll('[data-unlock-rifle]').forEach((btn) => {
+      btn.addEventListener('pointerdown', (e) => {
+        if (btn.disabled) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (this.profile.unlockWeapon('rifle', 250)) {
+          this.onChange?.();
+          this.render();
+        }
       });
     });
 

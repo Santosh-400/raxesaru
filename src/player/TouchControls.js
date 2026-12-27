@@ -1,6 +1,6 @@
 import { DEFAULT_TOUCH_LAYOUT } from '../core/PlayerProfile.js';
 
-const CONTROL_KEYS = ['joystick', 'fireLeft', 'fire', 'reload', 'light', 'swap', 'ping'];
+const CONTROL_KEYS = ['joystick', 'fireLeft', 'fire', 'reload', 'light', 'swap', 'ping', 'grenade'];
 
 /**
  * BGMI / PUBG Mobile-style multi-touch FPS controls with true per-finger tracking:
@@ -23,6 +23,7 @@ export class TouchControls {
     this.onFlashlightToggle = options.onFlashlightToggle ?? options.onToggleFlashlight ?? null;
     this.onSwapWeapon = options.onSwapWeapon ?? null;
     this.onPing = options.onPing ?? null;
+    this.onGrenade = options.onGrenade ?? null;
     this.onFirstGesture = options.onFirstGesture ?? null;
     this.onEditClose = options.onEditClose ?? null;
 
@@ -66,8 +67,9 @@ export class TouchControls {
       <button type="button" class="touch-btn touch-btn--fire touch-draggable" data-key="fire" data-el="fire">FIRE</button>
       <button type="button" class="touch-btn touch-draggable" data-key="reload" data-el="reload">R</button>
       <button type="button" class="touch-btn touch-draggable is-lit" data-key="light" data-el="light">LIGHT</button>
-      <button type="button" class="touch-btn touch-draggable" data-key="swap" data-el="swap">1/2</button>
+      <button type="button" class="touch-btn touch-draggable" data-key="swap" data-el="swap">1/2/3</button>
       <button type="button" class="touch-btn touch-draggable" data-key="ping" data-el="ping">PING</button>
+      <button type="button" class="touch-btn touch-draggable" data-key="grenade" data-el="grenade">💣</button>
 
       <div class="hud-editor-bar" data-el="editorBar">
         <div class="hud-editor-bar__title">HUD EDITOR · <span data-el="selLabel">FIRE</span></div>
@@ -97,6 +99,7 @@ export class TouchControls {
       light: this.root.querySelector('[data-el="light"]'),
       swap: this.root.querySelector('[data-el="swap"]'),
       ping: this.root.querySelector('[data-el="ping"]'),
+      grenade: this.root.querySelector('[data-el="grenade"]'),
       editorBar: this.root.querySelector('[data-el="editorBar"]'),
       selLabel: this.root.querySelector('[data-el="selLabel"]'),
       sizeSlider: this.root.querySelector('[data-el="sizeSlider"]'),
@@ -349,6 +352,13 @@ export class TouchControls {
           continue;
         }
 
+        if (hitsEl(this.els.grenade, x, y, 8)) {
+          e.preventDefault();
+          this.els.grenade.classList.add('is-pressed');
+          this.onGrenade?.();
+          continue;
+        }
+
         if (hitsEl(this.els.joystick, x, y, 16)) {
           e.preventDefault();
           if (this.joystickTouchId === null) {
@@ -426,6 +436,7 @@ export class TouchControls {
         this.els.light.classList.remove('is-pressed');
         this.els.swap.classList.remove('is-pressed');
         this.els.ping.classList.remove('is-pressed');
+        this.els.grenade.classList.remove('is-pressed');
       }
     };
 
@@ -451,6 +462,7 @@ export class TouchControls {
       bindMouseFallback(this.els.light, () => this.onFlashlightToggle?.()),
       bindMouseFallback(this.els.swap, () => this.onSwapWeapon?.()),
       bindMouseFallback(this.els.ping, () => this.onPing?.()),
+      bindMouseFallback(this.els.grenade, () => this.onGrenade?.()),
     ];
   }
 

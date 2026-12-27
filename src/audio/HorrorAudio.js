@@ -1,6 +1,8 @@
 const AUDIO_FILES = {
   pistol: '/audio/pistol.mp3',
   shotgun: '/audio/shotgun.mp3',
+  rifle: '/audio/rifle.mp3',
+  explosion: '/audio/explosion.mp3',
   reload: '/audio/reload.mp3',
   zombie_groan: '/audio/zombie_groan.mp3',
   zombie_hit: '/audio/zombie_hit.mp3',
@@ -493,6 +495,99 @@ export class HorrorAudio {
     tGain.connect(this.masterGain);
     thump.start(now);
     thump.stop(now + 0.26);
+  }
+
+  playRifleShot() {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    if (this._playBuffer('rifle', { volume: 0.78, pitchMin: 0.92, pitchMax: 1.08 })) {
+      return;
+    }
+
+    const now = this.ctx.currentTime;
+    const pitch = randomPitch(0.92, 1.08);
+
+    // Snappy high-velocity crack
+    const crack = this.ctx.createBufferSource();
+    crack.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1950 * pitch, now);
+    bp.frequency.exponentialRampToValueAtTime(380 * pitch, now + 0.09);
+    bp.Q.value = 0.7;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.58, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    crack.connect(bp);
+    bp.connect(g);
+    g.connect(this.masterGain);
+    crack.start(now, Math.random() * 0.5, 0.12);
+
+    // Tight punchy chamber thump
+    const body = this.ctx.createOscillator();
+    body.type = 'sawtooth';
+    body.frequency.setValueAtTime(185 * pitch, now);
+    body.frequency.exponentialRampToValueAtTime(48 * pitch, now + 0.07);
+    const bGain = this.ctx.createGain();
+    bGain.gain.setValueAtTime(0.28, now);
+    bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+    body.connect(bGain);
+    bGain.connect(this.masterGain);
+    body.start(now);
+    body.stop(now + 0.09);
+  }
+
+  playExplosion() {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    if (this._playBuffer('explosion', { volume: 1.0, pitchMin: 0.92, pitchMax: 1.06 })) {
+      return;
+    }
+
+    const now = this.ctx.currentTime;
+
+    // Massive sub-bass boom
+    const sub = this.ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(110, now);
+    sub.frequency.exponentialRampToValueAtTime(22, now + 0.65);
+    const sGain = this.ctx.createGain();
+    sGain.gain.setValueAtTime(0.95, now);
+    sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.85);
+    sub.connect(sGain);
+    sGain.connect(this.masterGain);
+    sub.start(now);
+    sub.stop(now + 0.88);
+
+    // Roaring debris blast
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.brownNoiseBuffer;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1200, now);
+    lp.frequency.exponentialRampToValueAtTime(90, now + 1.1);
+    const nGain = this.ctx.createGain();
+    nGain.gain.setValueAtTime(0.88, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 1.25);
+    src.connect(lp);
+    lp.connect(nGain);
+    nGain.connect(this.masterGain);
+    src.start(now);
+    src.stop(now + 1.3);
+  }
+
+  playGrenadeThrow() {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(320, now);
+    osc.frequency.exponentialRampToValueAtTime(110, now + 0.14);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.18, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.18);
   }
 
   playEmptyClick() {

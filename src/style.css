@@ -1503,6 +1503,24 @@ canvas {
   transition: width 120ms linear;
 }
 
+.hud-right-group {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.hud-grenades {
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(235, 198, 96, 0.35);
+  background: rgba(16, 14, 10, 0.68);
+  color: #f4d682;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  font-weight: 700;
+  backdrop-filter: blur(6px);
+}
+
 @media (max-height: 500px) {
   .lobby-card {
     padding: 12px 16px;

@@ -14,6 +14,7 @@ import { PingManager } from './world/PingManager.js';
 import { HorrorPostFX } from './fx/HorrorPostFX.js';
 import { HorrorAudio } from './audio/HorrorAudio.js';
 import { WeaponSystem } from './combat/WeaponSystem.js';
+import { GrenadeManager } from './combat/GrenadeManager.js';
 import { ZombieManager } from './entities/ZombieManager.js';
 import { GameHUD } from './ui/GameHUD.js';
 import { ShopUI } from './ui/ShopUI.js';
@@ -194,6 +195,8 @@ let reviveProgress = 0;
 let reviveTarget = null;
 let isHoldingReviveKey = false;
 let isHoldingReviveBtn = false;
+let grenadeCount = 2;
+const MAX_GRENADES = 3;
 const REVIVE_DURATION = 3.5;
 
 // Procedural Web Audio API engine (unlocked on first Pointer Lock click)
@@ -264,6 +267,64 @@ let lastPickupWave = 0;
 pickups.spawnForWave(1);
 lastPickupWave = 1;
 memory.trackDisposable(pickups);
+
+// Frag Grenade physics & AoE manager
+const grenades = new GrenadeManager(scene, {
+  getTerrainHeight: zones.getTerrainHeight,
+  collidesFn: (x, z, r) => zones.collides(x, z, r),
+  onExplodeFX: () => {
+    audio.playExplosion();
+    player.applyRecoil(0.032, 0.028);
+    postFX.triggerScareChromatic(0.85);
+  },
+  onDetonate: (pos, radius, throwerId) => {
+    if (network.isClient) return;
+    const kills = zombies.applyExplosion(pos, radius);
+    for (const k of kills) {
+      if (k.type === 'brute') {
+        if (!isDowned && playerHp > 0) playerProfile.addCoins(250);
+        gameHud.showToast('+250 BOSS KILL', 'ammo');
+        if (network.isHost) network.broadcastBossKill(250);
+      } else {
+        const reward = k.type === 'runner' ? 25 : 15;
+        if (throwerId === 'local' || throwerId === network.localId) {
+          playerProfile.addCoins(reward);
+        } else if (network.isHost) {
+          network.broadcastKill(throwerId, false, reward);
+        }
+      }
+    }
+  },
+});
+memory.trackDisposable(grenades);
+
+function throwLocalGrenade() {
+  if (!hasStarted || isGameOver || isDowned || isPaused || shop.isOpen || lobby.isOpen) return;
+  if (grenadeCount <= 0) return;
+
+  grenadeCount -= 1;
+  gameHud.setGrenades(grenadeCount);
+
+  const origin = new THREE.Vector3();
+  const dir = new THREE.Vector3();
+  camera.getWorldPosition(origin);
+  camera.getWorldDirection(dir);
+
+  const sx = origin.x + dir.x * 0.65;
+  const sy = origin.y + dir.y * 0.35 - 0.1;
+  const sz = origin.z + dir.z * 0.65;
+  const vx = dir.x * 16.5;
+  const vy = dir.y * 16.5 + 4.8;
+  const vz = dir.z * 16.5;
+
+  audio.unlock();
+  audio.playGrenadeThrow();
+  grenades.throwGrenade(sx, sy, sz, vx, vy, vz, network.localId, true);
+
+  if (network.isActive) {
+    network.sendGrenadeThrow({ x: sx, y: sy, z: sz, vx, vy, vz });
+  }
+}
 
 // Co-op Tactical Ping Manager (3D glowing beacons)
 const pings = new PingManager(scene);
@@ -347,6 +408,10 @@ const zombies = new ZombieManager(scene, {
   },
   onWaveClear: (wave) => {
     playerProfile.addCoins(100);
+    if (grenadeCount < MAX_GRENADES) {
+      grenadeCount = Math.min(MAX_GRENADES, grenadeCount + 1);
+      gameHud.setGrenades(grenadeCount);
+    }
     if (network.isHost) {
       network.broadcastWaveClear(wave, 100);
     }
@@ -445,6 +510,10 @@ const network = new NetworkManager({
       gameHud.showToast(`+${coins} BOSS KILL`, 'ammo');
     }
   },
+  onGrenadeThrow: (msg) => {
+    audio.playGrenadeThrow();
+    grenades.throwGrenade(msg.x, msg.y, msg.z, msg.vx, msg.vy, msg.vz, msg.senderId, false);
+  },
   onRemoteHit: (fromId, msg) => {
     if (!network.isHost) return;
     const res = zombies.applyRemoteHit(msg.zombieId, msg.damage, !!msg.isHeadshot);
@@ -533,6 +602,7 @@ const weapons = new WeaponSystem(camera, scene, {
   onAudioEvent: (type, isShotgun) => {
     if (type === 'pistol') audio.playGunshot();
     else if (type === 'shotgun') audio.playShotgun();
+    else if (type === 'rifle') audio.playRifleShot();
     else if (type === 'empty') audio.playEmptyClick();
     else if (type === 'reload') audio.playReload(isShotgun);
   },
@@ -658,6 +728,9 @@ function ensureTouchControls() {
     onPing: () => {
       triggerLocalPing();
     },
+    onGrenade: () => {
+      throwLocalGrenade();
+    },
     onEditClose: () => {
       syncPausedAndTouchState();
     },
@@ -721,6 +794,8 @@ function restartGame() {
   reviveTarget = null;
   hasStarted = true;
   playerHp = MAX_PLAYER_HP;
+  grenadeCount = 2;
+  gameHud.setGrenades(grenadeCount);
   player.setDowned(false);
   player.enabled = true;
   weapons.enabled = true;
@@ -838,6 +913,9 @@ const onScareKey = (event) => {
   }
   if (event.code === 'KeyQ' && !event.repeat) {
     triggerLocalPing();
+  }
+  if (event.code === 'KeyG' && !event.repeat) {
+    throwLocalGrenade();
   }
   if (event.code === 'Escape' && hasStarted && !isGameOver && !shop.isOpen && !touchControls?.editing) {
     setPaused(!isPaused);
@@ -961,6 +1039,7 @@ function stepSimulation(dt) {
     zombies.update(dt, targetList);
   }
   remotePlayers.update(dt);
+  grenades.update(dt);
   pings.update(dt);
   gameHud.setBossHealth(zombies.getBossState());
 
@@ -972,8 +1051,12 @@ function stepSimulation(dt) {
         gameHud.setHealth(playerHp, MAX_PLAYER_HP);
         gameHud.showToast('+40 HP', 'med');
       } else {
-        weapons.addAmmo(24, 8);
-        gameHud.showToast('+AMMO', 'ammo');
+        weapons.addAmmo(24, 8, 30);
+        if (grenadeCount < MAX_GRENADES) {
+          grenadeCount = Math.min(MAX_GRENADES, grenadeCount + 1);
+          gameHud.setGrenades(grenadeCount);
+        }
+        gameHud.showToast('+AMMO / +1 GRENADE', 'ammo');
       }
       audio.playPickup(item.type);
       if (network.isActive) {

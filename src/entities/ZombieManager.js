@@ -283,6 +283,55 @@ export class ZombieManager {
     return { killed: false, isHeadshot, type: target.type || 'walker', waveCleared: false };
   }
 
+  /**
+   * Frag grenade AoE splash damage (180 dmg center tapering to 50 dmg at 7m radius).
+   * Returns array of killed zombies so Host can award coins to the thrower.
+   */
+  applyExplosion(pos, radius = 7.0) {
+    const kills = [];
+    for (let i = 0; i < this.zombies.length; i++) {
+      const z = this.zombies[i];
+      if (z.state === 'dead') continue;
+      const dx = z.x - pos.x;
+      const dz = z.z - pos.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > radius) continue;
+
+      const falloff = 1 - dist / radius;
+      const dmg = Math.round(50 + falloff * 130); // 180 center -> 50 edge
+      z.hp -= dmg;
+      z.hitFlash = 0.24;
+      z.staggerTimer = 0.4;
+
+      // Blast knockback outward
+      const len = dist || 0.01;
+      const push = (1.6 + falloff * 2.4) * (z.type === 'brute' ? 0.35 : 1.0);
+      const nx = z.x + (dx / len) * push;
+      const nz = z.z + (dz / len) * push;
+      if (!this.collidesFn(nx, z.z, 0.42)) z.x = nx;
+      if (!this.collidesFn(z.x, nz, 0.42)) z.z = nz;
+
+      if (z.hp <= 0) {
+        z.state = 'dead';
+        z.deathTimer = 1.15;
+        this.totalKills += 1;
+        const inst = this.riggedInstances.get(z.id);
+        if (inst) this._setRiggedAction(inst, 'death');
+        kills.push({ id: z.id, type: z.type || 'walker' });
+      }
+    }
+
+    if (kills.length > 0) {
+      const waveCleared = this.getRemainingCount() === 0;
+      if (waveCleared) {
+        this.intermissionTimer = this.intermissionDuration;
+        this.onWaveClear?.(this.wave);
+      }
+      this._emitWaveState();
+    }
+    return kills;
+  }
+
   getRemainingCount() {
     let alive = 0;
     for (let i = 0; i < this.zombies.length; i++) {

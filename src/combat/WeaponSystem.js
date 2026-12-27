@@ -34,6 +34,24 @@ const WEAPONS = [
     recoilKickRot: 0.38,
     range: 42,
     flashIntensity: 14.0,
+    fullAuto: false,
+  },
+  {
+    id: 'rifle',
+    name: 'ASSAULT RIFLE',
+    magSize: 30,
+    reserveMax: 120,
+    fireRate: 0.105, // ~9.5 rounds/sec full-auto
+    reloadTime: 1.35,
+    damage: 24,
+    pellets: 1,
+    spread: 0.018,
+    recoilPitch: 0.014,
+    recoilKickZ: 0.068,
+    recoilKickRot: 0.14,
+    range: 80,
+    flashIntensity: 9.5,
+    fullAuto: true,
   },
 ];
 
@@ -93,16 +111,24 @@ export class WeaponSystem {
       metalness: 0.08,
     });
 
-    this.models = [this._buildPistolModel(), this._buildShotgunModel()];
+    this.models = [this._buildPistolModel(), this._buildShotgunModel(), this._buildRifleModel()];
     this.models[1].visible = false;
-    this.root.add(this.models[0], this.models[1]);
+    this.models[2].visible = false;
+    this.root.add(this.models[0], this.models[1], this.models[2]);
 
     // Shared weapon attachment materials & meshes (toggled by upgrade level)
     this.attachMat = new THREE.MeshStandardMaterial({ color: 0x1e2226, roughness: 0.45, metalness: 0.78 });
     this.dotMat = new THREE.MeshBasicMaterial({ color: 0xff3b2f });
-    this.attachments = [this._buildPistolAttachments(), this._buildShotgunAttachments()];
+    this.attachments = [
+      this._buildPistolAttachments(),
+      this._buildShotgunAttachments(),
+      this._buildRifleAttachments(),
+    ];
     this.models[0].add(this.attachments[0].group);
     this.models[1].add(this.attachments[1].group);
+    this.models[2].add(this.attachments[2].group);
+
+    this.mouseDown = false;
 
     // Single pooled muzzle-flash PointLight + cone
     this.muzzleLight = new THREE.PointLight(0xffcb78, 0, 12, 1.8);
@@ -198,6 +224,62 @@ export class WeaponSystem {
 
     group.add(extMag, sight, muzzleBrake);
     return { group, extMag, sight, suppressor: muzzleBrake };
+  }
+
+  _buildRifleAttachments() {
+    const group = new THREE.Group();
+    const extMag = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.14, 0.068), this.attachMat);
+    extMag.rotation.x = 0.22;
+    extMag.position.set(0, -0.1, -0.09);
+
+    const sight = new THREE.Group();
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.038, 0.075), this.attachMat);
+    frame.position.set(0, 0.095, -0.02);
+    const dot = new THREE.Mesh(new THREE.BoxGeometry(0.011, 0.011, 0.011), this.dotMat);
+    dot.position.set(0, 0.098, 0.02);
+    sight.add(frame, dot);
+
+    const suppressor = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.18, 8), this.attachMat);
+    suppressor.rotation.x = Math.PI / 2;
+    suppressor.position.set(0, 0.048, -0.6);
+
+    group.add(extMag, sight, suppressor);
+    return { group, extMag, sight, suppressor };
+  }
+
+  _buildRifleModel() {
+    const b = { metal: [], wood: [], sleeve: [], glove: [] };
+    const receiver = new THREE.BoxGeometry(0.062, 0.076, 0.34);
+    receiver.translate(0, 0.038, -0.02);
+    const barrel = new THREE.CylinderGeometry(0.015, 0.016, 0.42, 7);
+    barrel.rotateX(Math.PI / 2);
+    barrel.translate(0, 0.048, -0.34);
+    const handguard = new THREE.BoxGeometry(0.056, 0.062, 0.24);
+    handguard.translate(0, 0.034, -0.26);
+    const mag = new THREE.BoxGeometry(0.034, 0.12, 0.062);
+    mag.rotateX(0.22);
+    mag.translate(0, -0.055, -0.09);
+    b.metal.push(normGeo(receiver), normGeo(barrel), normGeo(handguard), normGeo(mag));
+    receiver.dispose();
+    barrel.dispose();
+    handguard.dispose();
+    mag.dispose();
+
+    const stock = new THREE.BoxGeometry(0.054, 0.095, 0.22);
+    stock.translate(0, 0.018, 0.24);
+    const grip = new THREE.BoxGeometry(0.046, 0.11, 0.058);
+    grip.rotateX(0.22);
+    grip.translate(0, -0.052, 0.085);
+    b.wood.push(normGeo(stock), normGeo(grip));
+    stock.dispose();
+    grip.dispose();
+
+    this._buildGlove(b, 0.005, -0.055, 0.09, 0.072, 0.068, 0.088);
+    this._buildGlove(b, -0.014, -0.016, -0.22, 0.078, 0.062, 0.096);
+    this._buildArmSegment(b, 0.052, -0.11, 0.26, 0.18, -0.2, 0, 0.30);
+    this._buildArmSegment(b, -0.11, -0.09, -0.06, 0.18, 0.44, 0, 0.34);
+
+    return this._mergeBuckets(b);
   }
 
   getWeaponStats(index = this.activeIndex) {
@@ -414,7 +496,14 @@ export class WeaponSystem {
   _bindEvents() {
     this._onMouseDown = (e) => {
       if (e.button === 0 && this.enabled && this.isLockedFn()) {
+        this.mouseDown = true;
         this.shoot();
+      }
+    };
+
+    this._onMouseUp = (e) => {
+      if (e.button === 0) {
+        this.mouseDown = false;
       }
     };
 
@@ -429,16 +518,17 @@ export class WeaponSystem {
       if (!this.enabled || e.repeat) return;
       if (e.code === 'Digit1') this.switchWeapon(0);
       if (e.code === 'Digit2') this.switchWeapon(1);
+      if (e.code === 'Digit3') this.switchWeapon(2);
       if (e.code === 'KeyR') this.reload();
     };
 
     this._onWheel = (e) => {
       if (!this.enabled || !this.isLockedFn()) return;
-      const next = (this.activeIndex + (e.deltaY > 0 ? 1 : -1) + WEAPONS.length) % WEAPONS.length;
-      this.switchWeapon(next);
+      this.swapNextWeapon(e.deltaY > 0 ? 1 : -1);
     };
 
     window.addEventListener('mousedown', this._onMouseDown);
+    window.addEventListener('mouseup', this._onMouseUp);
     window.addEventListener('mousemove', this._onMouseMove);
     window.addEventListener('keydown', this._onKeyDown);
     window.addEventListener('wheel', this._onWheel, { passive: true });
@@ -483,6 +573,8 @@ export class WeaponSystem {
     this.particles.length = 0;
     this.models[0].visible = true;
     this.models[1].visible = false;
+    this.models[2].visible = false;
+    this.mouseDown = false;
     this.muzzleLight.intensity = 0;
     this.muzzleMesh.visible = false;
     this.applyProfile();
@@ -493,24 +585,35 @@ export class WeaponSystem {
     this.swayVelY += THREE.MathUtils.clamp(dy * 0.00045, -0.02, 0.02);
   }
 
-  swapNextWeapon() {
-    const next = (this.activeIndex + 1) % WEAPONS.length;
-    this.switchWeapon(next);
+  swapNextWeapon(step = 1) {
+    for (let i = 1; i <= WEAPONS.length; i++) {
+      const next = (this.activeIndex + step * i + WEAPONS.length * 2) % WEAPONS.length;
+      const wId = WEAPONS[next].id;
+      if (!this.profile || this.profile.hasWeapon(wId)) {
+        this.switchWeapon(next);
+        return;
+      }
+    }
   }
 
   switchWeapon(index) {
     if (index === this.activeIndex || index < 0 || index >= WEAPONS.length) return;
+    if (this.profile && !this.profile.hasWeapon(WEAPONS[index].id)) return;
     this.activeIndex = index;
     this.reloadTimer = 0;
     this.cooldown = 0.18;
     this.models[0].visible = index === 0;
     this.models[1].visible = index === 1;
+    this.models[2].visible = index === 2;
     this.applyProfile();
   }
 
-  addAmmo(pistolReserve = 24, shotgunReserve = 8) {
+  addAmmo(pistolReserve = 24, shotgunReserve = 8, rifleReserve = 30) {
     this.ammo[0].reserve = Math.min(this.ammo[0].reserve + pistolReserve, WEAPONS[0].reserveMax + 60);
     this.ammo[1].reserve = Math.min(this.ammo[1].reserve + shotgunReserve, WEAPONS[1].reserveMax + 32);
+    if (!this.profile || this.profile.hasWeapon('rifle')) {
+      this.ammo[2].reserve = Math.min(this.ammo[2].reserve + rifleReserve, WEAPONS[2].reserveMax + 120);
+    }
     this._emitAmmo();
   }
 
@@ -609,6 +712,11 @@ export class WeaponSystem {
   update(dt, moveSpeedRatio = 0, isSprinting = false) {
     this.bobTime += dt;
     if (this.cooldown > 0) this.cooldown = Math.max(0, this.cooldown - dt);
+
+    // Full-auto firing while holding Left-Click on desktop
+    if (this.mouseDown && this.enabled && this.isLockedFn() && this.getActiveWeapon().fullAuto) {
+      this.shoot();
+    }
 
     if (this.reloadTimer > 0) {
       this.reloadTimer -= dt;
@@ -727,6 +835,7 @@ export class WeaponSystem {
 
   dispose() {
     window.removeEventListener('mousedown', this._onMouseDown);
+    window.removeEventListener('mouseup', this._onMouseUp);
     window.removeEventListener('mousemove', this._onMouseMove);
     window.removeEventListener('keydown', this._onKeyDown);
     window.removeEventListener('wheel', this._onWheel);

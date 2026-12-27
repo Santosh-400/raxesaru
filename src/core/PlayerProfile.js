@@ -41,6 +41,7 @@ export const DEFAULT_TOUCH_LAYOUT = {
   light: { x: 82, y: 78, scale: 1.0, opacity: 0.88 },
   swap: { x: 90, y: 78, scale: 1.0, opacity: 0.88 },
   ping: { x: 90, y: 38, scale: 0.92, opacity: 0.88 },
+  grenade: { x: 80, y: 40, scale: 0.92, opacity: 0.9 },
 };
 
 export function getClothingById(id) {
@@ -70,9 +71,11 @@ function createDefaultData(defaultQuality = 'high') {
       legs: 'legs_jeans',
     },
     ownedSkins: ['matte'],
+    ownedWeapons: ['pistol', 'shotgun'],
     weaponUpgrades: {
       pistol: { damageLvl: 1, magLvl: 1, reloadLvl: 1, skin: 'matte' },
       shotgun: { damageLvl: 1, magLvl: 1, reloadLvl: 1, skin: 'matte' },
+      rifle: { damageLvl: 1, magLvl: 1, reloadLvl: 1, skin: 'matte' },
     },
     touchLayout: structuredClone
       ? structuredClone(DEFAULT_TOUCH_LAYOUT)
@@ -105,9 +108,11 @@ export class PlayerProfile {
         ownedClothes: Array.isArray(parsed.ownedClothes) ? parsed.ownedClothes : defaults.ownedClothes,
         equippedOutfit: { ...defaults.equippedOutfit, ...(parsed.equippedOutfit || {}) },
         ownedSkins: Array.isArray(parsed.ownedSkins) ? parsed.ownedSkins : defaults.ownedSkins,
+        ownedWeapons: Array.isArray(parsed.ownedWeapons) ? parsed.ownedWeapons : defaults.ownedWeapons,
         weaponUpgrades: {
           pistol: { ...defaults.weaponUpgrades.pistol, ...(parsed.weaponUpgrades?.pistol || {}) },
           shotgun: { ...defaults.weaponUpgrades.shotgun, ...(parsed.weaponUpgrades?.shotgun || {}) },
+          rifle: { ...defaults.weaponUpgrades.rifle, ...(parsed.weaponUpgrades?.rifle || {}) },
         },
         touchLayout: {
           ...defaults.touchLayout,
@@ -162,6 +167,19 @@ export class PlayerProfile {
       this.data.ownedClothes.push(id);
     }
     this.data.equippedOutfit[item.slot] = item.id;
+    this.save();
+    return true;
+  }
+
+  hasWeapon(id) {
+    if (id === 'pistol' || id === 'shotgun') return true;
+    return this.data.ownedWeapons.includes(id);
+  }
+
+  unlockWeapon(id, price = 250) {
+    if (this.hasWeapon(id)) return true;
+    if (!this.spendCoins(price)) return false;
+    this.data.ownedWeapons.push(id);
     this.save();
     return true;
   }

@@ -58,10 +58,13 @@ export class GameHUD {
           </div>
         </div>
 
-        <div class="hud-ammo">
-          <div class="hud-ammo__weapon" data-el="weapon">PISTOL</div>
-          <div class="hud-ammo__count">
-            <span data-el="mag">12</span><small> / </small><span data-el="reserve">60</span>
+        <div class="hud-right-group">
+          <div class="hud-grenades" data-el="grenades">💣 2</div>
+          <div class="hud-ammo">
+            <div class="hud-ammo__weapon" data-el="weapon">PISTOL</div>
+            <div class="hud-ammo__count">
+              <span data-el="mag">12</span><small> / </small><span data-el="reserve">60</span>
+            </div>
           </div>
         </div>
       </div>
@@ -99,6 +102,7 @@ export class GameHUD {
       reviveFill: this.root.querySelector('[data-el="reviveFill"]'),
       reviveBtn: this.root.querySelector('[data-el="reviveBtn"]'),
       toast: this.root.querySelector('[data-el="toast"]'),
+      grenades: this.root.querySelector('[data-el="grenades"]'),
     };
 
     this.toastTimer = 0;
@@ -157,6 +161,10 @@ export class GameHUD {
       const pct = Math.max(0, Math.min(100, (boss.hp / boss.maxHp) * 100));
       this.els.bossFill.style.width = `${pct}%`;
     }
+  }
+
+  setGrenades(count) {
+    this.els.grenades.textContent = `💣 ${Math.max(0, count)}`;
   }
 
   setWave({ wave, remaining, intermission }) {

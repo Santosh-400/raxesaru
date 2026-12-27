@@ -46,6 +46,7 @@ export class NetworkManager {
     this.onPickupCollected = options.onPickupCollected ?? null;
     this.onPing = options.onPing ?? null;
     this.onBossKillReward = options.onBossKillReward ?? null;
+    this.onGrenadeThrow = options.onGrenadeThrow ?? null;
     this.onError = options.onError ?? null;
 
     this.peer = null;
@@ -184,6 +185,9 @@ export class NetworkManager {
         this._broadcast({ type: 'pickup_collected', id: msg.id });
       } else if (msg.type === 'ping') {
         this.onPing?.(msg);
+        this._broadcast(msg);
+      } else if (msg.type === 'grenade_throw') {
+        this.onGrenadeThrow?.(msg);
         this._broadcast(msg);
       }
     });
@@ -365,6 +369,11 @@ export class NetworkManager {
 
     if (msg.type === 'boss_kill') {
       this.onBossKillReward?.(msg.coins ?? 250);
+      return;
+    }
+
+    if (msg.type === 'grenade_throw' && msg.senderId !== this.localId) {
+      this.onGrenadeThrow?.(msg);
     }
   }
 
@@ -434,6 +443,15 @@ export class NetworkManager {
   broadcastBossKill(coins = 250) {
     if (this.mode === 'host') {
       this._broadcast({ type: 'boss_kill', coins });
+    }
+  }
+
+  sendGrenadeThrow(data) {
+    const payload = { type: 'grenade_throw', ...data, senderId: this.localId };
+    if (this.mode === 'host') {
+      this._broadcast(payload);
+    } else if (this.mode === 'client' && this.hostConn?.open) {
+      this.hostConn.send(payload);
     }
   }
 
