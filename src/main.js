@@ -62,6 +62,7 @@ app.innerHTML = `
   <div class="overlay" id="lock-overlay">
     <div class="overlay__card">
       <h1>RAXESARU</h1>
+      <div class="best-wave-pill" id="best-wave-pill">BEST WAVE ${playerProfile.bestWave} · ${playerProfile.totalKills} KILLS</div>
       <p>${profile.isTouchDevice ? 'Tap PLAY to enter' : 'Click PLAY to enter'}</p>
       <div class="overlay__actions">
         <button type="button" class="overlay__btn overlay__btn--primary" id="play-btn">PLAY</button>
@@ -196,8 +197,59 @@ let reviveTarget = null;
 let isHoldingReviveKey = false;
 let isHoldingReviveBtn = false;
 let grenadeCount = 2;
+let instaKillTimer = 0;
+let doubleCoinsTimer = 0;
+let matchKills = 0;
+let matchHeadshots = 0;
+let matchRevives = 0;
 const MAX_GRENADES = 3;
 const REVIVE_DURATION = 3.5;
+
+const _projVec = new THREE.Vector3();
+function spawnWorldDamageNumber(worldPos, dmg, isCrit) {
+  _projVec.copy(worldPos).project(camera);
+  if (_projVec.z > 1) return;
+  const sx = (_projVec.x * 0.5 + 0.5) * window.innerWidth;
+  const sy = (-_projVec.y * 0.5 + 0.5) * window.innerHeight;
+  gameHud.spawnDamageNumber(sx, sy, dmg, isCrit);
+}
+
+function activatePowerUp(kind, broadcast = false) {
+  if (kind === 'instakill') {
+    instaKillTimer = 15.0;
+    gameHud.pushKillFeed('INSTA-KILL ACTIVATED (15s)', 'buff');
+    gameHud.showToast('INSTA-KILL!', 'med');
+  } else if (kind === 'double_coins') {
+    doubleCoinsTimer = 20.0;
+    gameHud.pushKillFeed('DOUBLE COINS ACTIVATED (20s)', 'buff');
+    gameHud.showToast('2× COINS!', 'ammo');
+  } else if (kind === 'max_ammo') {
+    weapons.refillAllWeapons();
+    grenadeCount = Math.min(MAX_GRENADES, grenadeCount + 1);
+    gameHud.setGrenades(grenadeCount);
+    gameHud.pushKillFeed('MAX AMMO REFILL', 'buff');
+    gameHud.showToast('MAX AMMO +1 💣', 'ammo');
+  }
+  audio.playPickup('medkit');
+  if (broadcast && network.isActive) {
+    network.sendPowerUp(kind);
+  }
+}
+
+function maybeDropPowerUp(type, pos) {
+  if (!pos || network.isClient) return;
+  const isBoss = type === 'brute';
+  if (!isBoss && Math.random() > 0.12) return;
+  const kinds = ['instakill', 'double_coins', 'max_ammo'];
+  const pick = kinds[Math.floor(Math.random() * kinds.length)];
+  pickups.spawnPowerUp(pick, pos.x, pos.y ?? 0, pos.z);
+}
+
+function addRewardCoins(base) {
+  const amount = doubleCoinsTimer > 0 ? base * 2 : base;
+  playerProfile.addCoins(amount);
+  return amount;
+}
 
 // Procedural Web Audio API engine (unlocked on first Pointer Lock click)
 const audio = new HorrorAudio({ masterVolume: params.masterVolume });
@@ -393,36 +445,48 @@ const zombies = new ZombieManager(scene, {
     }
   },
   onZombieGroan: () => audio.playZombieGroan(),
-  onKill: (isHeadshot, type) => {
+  onKill: (isHeadshot, type, pos) => {
+    matchKills += 1;
+    if (isHeadshot) matchHeadshots += 1;
+    playerProfile.recordKill();
+    maybeDropPowerUp(type, pos);
+
     if (type === 'brute') {
-      playerProfile.addCoins(250);
-      gameHud.showToast('+250 BOSS KILL', 'ammo');
-      if (network.isHost) network.broadcastBossKill(250);
+      const gained = addRewardCoins(250);
+      gameHud.showToast(`+${gained} BOSS KILL`, 'ammo');
+      const feedMsg = `${network.localName || 'Survivor'} killed BRUTE BOSS`;
+      gameHud.pushKillFeed(feedMsg, 'boss');
+      if (network.isHost) {
+        network.broadcastBossKill(doubleCoinsTimer > 0 ? 500 : 250);
+        network.sendKillFeed(feedMsg, 'boss');
+      }
       return;
     }
-    const coins = type === 'runner' ? 25 : isHeadshot ? 25 : 15;
+    const base = type === 'runner' ? 25 : isHeadshot ? 25 : 15;
+    const coins = doubleCoinsTimer > 0 ? base * 2 : base;
     playerProfile.addCoins(coins);
     if (network.isHost) {
       network.broadcastKill(network.localId, isHeadshot, coins);
     }
   },
   onWaveClear: (wave) => {
-    playerProfile.addCoins(100);
+    playerProfile.recordWave(wave);
+    addRewardCoins(100);
     if (grenadeCount < MAX_GRENADES) {
       grenadeCount = Math.min(MAX_GRENADES, grenadeCount + 1);
       gameHud.setGrenades(grenadeCount);
     }
     if (network.isHost) {
-      network.broadcastWaveClear(wave, 100);
+      network.broadcastWaveClear(wave, doubleCoinsTimer > 0 ? 200 : 100);
     }
   },
-  onPlayerDamage: (dmg, targetId) => {
+  onPlayerDamage: (dmg, targetId, _isBrute, attackerPos) => {
     // If host and zombie hit a remote client, send damage event over WebRTC
     if (network.isHost && targetId && targetId !== network.localId) {
       network.sendPlayerDamage(targetId, dmg);
       return;
     }
-    applyLocalDamage(dmg);
+    applyLocalDamage(dmg, attackerPos);
   },
 });
 
@@ -448,13 +512,21 @@ function reviveLocalPlayer() {
   gameHud.setDowned(false);
 }
 
-function applyLocalDamage(dmg) {
+function applyLocalDamage(dmg, attackerPos = null) {
   if (isGameOver || isDowned) return;
   playerHp = Math.max(0, playerHp - dmg);
   gameHud.setHealth(playerHp, MAX_PLAYER_HP);
   gameHud.triggerDamageFlash(0.75);
   postFX.triggerScareChromatic(1.1);
   audio.playPlayerHurt();
+
+  if (attackerPos) {
+    const dx = attackerPos.x - player.position.x;
+    const dz = attackerPos.z - player.position.z;
+    const worldAngle = Math.atan2(dx, dz);
+    const relAngle = player.yaw - worldAngle;
+    gameHud.showDamageDirection(relAngle);
+  }
 
   if (playerHp <= 0) {
     if (network.isActive) {
@@ -513,6 +585,12 @@ const network = new NetworkManager({
   onGrenadeThrow: (msg) => {
     audio.playGrenadeThrow();
     grenades.throwGrenade(msg.x, msg.y, msg.z, msg.vx, msg.vy, msg.vz, msg.senderId, false);
+  },
+  onPowerUp: (kind) => {
+    activatePowerUp(kind, false);
+  },
+  onKillFeed: (text, tone) => {
+    gameHud.pushKillFeed(text, tone);
   },
   onRemoteHit: (fromId, msg) => {
     if (!network.isHost) return;
@@ -588,11 +666,14 @@ const weapons = new WeaponSystem(camera, scene, {
     !touchControls?.editing,
   onShootRay: (origin, dir, damage, range) => {
     localFiredThisTick = true;
-    const res = zombies.raycastShot(origin, dir, damage, range);
+    const res = zombies.raycastShot(origin, dir, damage, range, instaKillTimer > 0);
     if (network.isClient && res.hit && res.zombieId !== null) {
-      network.sendHit(res.zombieId, res.headshot ? damage * 2 : damage, res.headshot);
+      network.sendHit(res.zombieId, res.damage ?? damage, res.headshot);
     }
     return res;
+  },
+  onHitPoint: (worldPos, dmg, isHeadshot) => {
+    spawnWorldDamageNumber(worldPos, dmg, isHeadshot);
   },
   onAmmoChange: (ammo) => gameHud.setAmmo(ammo),
   onHitFeedback: (headshot, killed) => {
@@ -764,10 +845,32 @@ memory.trackDisposable(hud);
 memory.trackDisposable(gameHud);
 memory.trackDisposable(audio);
 
+function buildScoreboardRows() {
+  const rows = [
+    {
+      name: network.localName || 'You',
+      kills: matchKills,
+      headshots: matchHeadshots,
+      revives: matchRevives,
+    },
+  ];
+  for (const [id, p] of network.players.entries()) {
+    if (id === network.localId) continue;
+    rows.push({
+      name: p.name || 'Survivor',
+      kills: p.state?.kills ?? 0,
+      headshots: p.state?.headshots ?? 0,
+      revives: p.state?.revives ?? 0,
+    });
+  }
+  return rows.sort((a, b) => b.kills - a.kills);
+}
+
 function triggerGameOver(title = 'YOU DIED') {
   isGameOver = true;
   isPaused = false;
   isDowned = false;
+  playerProfile.recordWave(zombies.wave);
   player.setDowned(false);
   player.enabled = false;
   weapons.enabled = false;
@@ -782,7 +885,7 @@ function triggerGameOver(title = 'YOU DIED') {
   touchControls?.setBlocked(true);
   touchControls?.setActive(false);
   zombies.paused = true;
-  gameHud.showGameOver(zombies.wave, zombies.totalKills, title);
+  gameHud.showGameOver(zombies.wave, matchKills || zombies.totalKills, title, buildScoreboardRows());
 }
 
 function restartGame() {
@@ -790,12 +893,18 @@ function restartGame() {
   isPaused = false;
   isDowned = false;
   bleedTimer = 30.0;
+  instaKillTimer = 0;
+  doubleCoinsTimer = 0;
+  matchKills = 0;
+  matchHeadshots = 0;
+  matchRevives = 0;
   reviveProgress = 0;
   reviveTarget = null;
   hasStarted = true;
   playerHp = MAX_PLAYER_HP;
   grenadeCount = 2;
   gameHud.setGrenades(grenadeCount);
+  gameHud.setBuffs({ instaKill: 0, doubleCoins: 0 });
   player.setDowned(false);
   player.enabled = true;
   weapons.enabled = true;
@@ -974,6 +1083,14 @@ function stepSimulation(dt) {
     }
   }
 
+  // Update active power-up timers & HUD badges
+  const hadBuff = instaKillTimer > 0 || doubleCoinsTimer > 0;
+  if (instaKillTimer > 0) instaKillTimer = Math.max(0, instaKillTimer - dt);
+  if (doubleCoinsTimer > 0) doubleCoinsTimer = Math.max(0, doubleCoinsTimer - dt);
+  if (hadBuff) {
+    gameHud.setBuffs({ instaKill: instaKillTimer, doubleCoins: doubleCoinsTimer });
+  }
+
   // Co-op revive proximity check (3.0m) & 3.5s hold progress
   if (network.isActive && !isDowned && !isGameOver && !isPaused) {
     const nearest = remotePlayers.getNearestDowned(player.position, 3.0);
@@ -984,7 +1101,11 @@ function stepSimulation(dt) {
         reviveProgress = Math.min(REVIVE_DURATION, reviveProgress + dt);
         if (reviveProgress >= REVIVE_DURATION) {
           network.sendReviveComplete(nearest.id);
-          playerProfile.addCoins(50); // +50 team revive bonus!
+          matchRevives += 1;
+          addRewardCoins(50);
+          const msg = `${network.localName || 'Survivor'} revived ${nearest.name}`;
+          gameHud.pushKillFeed(msg, 'revive');
+          network.sendKillFeed(msg, 'revive');
           reviveProgress = 0;
           isHoldingReviveBtn = false;
         }
@@ -1019,6 +1140,9 @@ function stepSimulation(dt) {
     hp: playerHp,
     isDowned,
     bleedTimer: Math.ceil(bleedTimer),
+    kills: matchKills,
+    headshots: matchHeadshots,
+    revives: matchRevives,
   };
   localFiredThisTick = false;
 
@@ -1075,15 +1199,18 @@ function stepSimulation(dt) {
         playerHp = Math.min(MAX_PLAYER_HP, playerHp + 40);
         gameHud.setHealth(playerHp, MAX_PLAYER_HP);
         gameHud.showToast('+40 HP', 'med');
-      } else {
+        audio.playPickup('medkit');
+      } else if (item.type === 'ammo') {
         weapons.addAmmo(24, 8, 30);
         if (grenadeCount < MAX_GRENADES) {
           grenadeCount = Math.min(MAX_GRENADES, grenadeCount + 1);
           gameHud.setGrenades(grenadeCount);
         }
         gameHud.showToast('+AMMO / +1 GRENADE', 'ammo');
+        audio.playPickup('ammo');
+      } else {
+        activatePowerUp(item.type, true);
       }
-      audio.playPickup(item.type);
       if (network.isActive) {
         network.sendPickupCollected(item.id);
       }

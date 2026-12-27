@@ -440,7 +440,7 @@ export class ZombieManager {
     return zombie;
   }
 
-  raycastShot(origin, dir, baseDamage, maxRange = 70) {
+  raycastShot(origin, dir, baseDamage, maxRange = 70, instaKill = false) {
     let bestIndex = -1;
     let bestDist = maxRange;
     let isHeadshot = false;
@@ -489,7 +489,10 @@ export class ZombieManager {
     }
 
     const target = this.zombies[bestIndex];
-    const dmg = isHeadshot ? baseDamage * 2 : baseDamage;
+    const isBrute = target.type === 'brute';
+    const dmg = instaKill
+      ? (isBrute ? baseDamage * 3 : Math.max(target.hp, baseDamage * 4))
+      : (isHeadshot ? baseDamage * 2 : baseDamage);
     target.hp -= dmg;
     target.hitFlash = 0.16;
     target.staggerTimer = 0.26;
@@ -512,7 +515,7 @@ export class ZombieManager {
       const inst = this.riggedInstances.get(target.id);
       if (inst) this._setRiggedAction(inst, 'death');
 
-      this.onKill?.(isHeadshot, target.type || 'walker');
+      this.onKill?.(isHeadshot, target.type || 'walker', { x: target.x, y: target.y, z: target.z });
 
       if (this.getRemainingCount() === 0) {
         this.intermissionTimer = this.intermissionDuration;
@@ -530,6 +533,7 @@ export class ZombieManager {
       dist: bestDist,
       zombieId: target.id,
       type: target.type || 'walker',
+      damage: dmg,
     };
   }
 
@@ -645,7 +649,7 @@ export class ZombieManager {
         if (z.attackCooldown <= 0) {
           z.attackCooldown = z.type === 'brute' ? 1.35 : 1.05;
           const dmg = z.type === 'brute' ? 32 : z.type === 'runner' ? 14 : 18;
-          this.onPlayerDamage?.(dmg, target.id, z.type === 'brute');
+          this.onPlayerDamage?.(dmg, target.id, z.type === 'brute', { x: z.x, z: z.z });
         }
       }
 

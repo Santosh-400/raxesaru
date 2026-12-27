@@ -47,6 +47,8 @@ export class NetworkManager {
     this.onPing = options.onPing ?? null;
     this.onBossKillReward = options.onBossKillReward ?? null;
     this.onGrenadeThrow = options.onGrenadeThrow ?? null;
+    this.onPowerUp = options.onPowerUp ?? null;
+    this.onKillFeed = options.onKillFeed ?? null;
     this.onError = options.onError ?? null;
 
     this.peer = null;
@@ -188,6 +190,12 @@ export class NetworkManager {
         this._broadcast(msg);
       } else if (msg.type === 'grenade_throw') {
         this.onGrenadeThrow?.(msg);
+        this._broadcast(msg);
+      } else if (msg.type === 'powerup') {
+        this.onPowerUp?.(msg.kind);
+        this._broadcast(msg);
+      } else if (msg.type === 'killfeed') {
+        this.onKillFeed?.(msg.text, msg.tone);
         this._broadcast(msg);
       }
     });
@@ -374,6 +382,16 @@ export class NetworkManager {
 
     if (msg.type === 'grenade_throw' && msg.senderId !== this.localId) {
       this.onGrenadeThrow?.(msg);
+      return;
+    }
+
+    if (msg.type === 'powerup') {
+      this.onPowerUp?.(msg.kind);
+      return;
+    }
+
+    if (msg.type === 'killfeed') {
+      this.onKillFeed?.(msg.text, msg.tone);
     }
   }
 
@@ -448,6 +466,24 @@ export class NetworkManager {
 
   sendGrenadeThrow(data) {
     const payload = { type: 'grenade_throw', ...data, senderId: this.localId };
+    if (this.mode === 'host') {
+      this._broadcast(payload);
+    } else if (this.mode === 'client' && this.hostConn?.open) {
+      this.hostConn.send(payload);
+    }
+  }
+
+  sendPowerUp(kind) {
+    const payload = { type: 'powerup', kind };
+    if (this.mode === 'host') {
+      this._broadcast(payload);
+    } else if (this.mode === 'client' && this.hostConn?.open) {
+      this.hostConn.send(payload);
+    }
+  }
+
+  sendKillFeed(text, tone = 'info') {
+    const payload = { type: 'killfeed', text, tone };
     if (this.mode === 'host') {
       this._broadcast(payload);
     } else if (this.mode === 'client' && this.hostConn?.open) {

@@ -32,6 +32,11 @@ export class GameHUD {
         </div>
       </div>
 
+      <div class="buff-bar" data-el="buffBar"></div>
+      <div class="kill-feed" data-el="killFeed"></div>
+      <div class="dmg-numbers" data-el="dmgNumbers"></div>
+      <div class="dmg-arc" data-el="dmgArc"></div>
+
       <div class="reticle" data-el="reticle" aria-hidden="true">
         <span></span><span></span><span></span><span></span>
         <i class="reticle__dot"></i>
@@ -78,6 +83,7 @@ export class GameHUD {
         <div class="game-over__card">
           <h2 data-el="gameOverTitle">YOU DIED</h2>
           <p data-el="summary">Reached Wave 1 · 0 Kills</p>
+          <div class="scoreboard" data-el="scoreboard"></div>
           <button type="button" data-el="restart">RESTART</button>
         </div>
       </div>
@@ -110,9 +116,15 @@ export class GameHUD {
       grenades: this.root.querySelector('[data-el="grenades"]'),
       heading: this.root.querySelector('[data-el="heading"]'),
       compassMarkers: this.root.querySelector('[data-el="compassMarkers"]'),
+      buffBar: this.root.querySelector('[data-el="buffBar"]'),
+      killFeed: this.root.querySelector('[data-el="killFeed"]'),
+      dmgNumbers: this.root.querySelector('[data-el="dmgNumbers"]'),
+      dmgArc: this.root.querySelector('[data-el="dmgArc"]'),
+      scoreboard: this.root.querySelector('[data-el="scoreboard"]'),
     };
 
     this.toastTimer = 0;
+    this.arcTimer = 0;
 
     this.onReviveHoldChange = options.onReviveHoldChange ?? null;
     this.hitTimer = 0;
@@ -250,9 +262,64 @@ export class GameHUD {
     this.els.toast.className = `pickup-toast is-visible is-${tone}`;
   }
 
-  showGameOver(wave, kills, title = 'YOU DIED') {
+  spawnDamageNumber(screenX, screenY, dmg, isCrit = false) {
+    const el = document.createElement('div');
+    el.className = `dmg-pop ${isCrit ? 'is-crit' : ''}`;
+    el.textContent = isCrit ? `-${Math.round(dmg)} CRIT` : `-${Math.round(dmg)}`;
+    el.style.left = `${screenX.toFixed(0)}px`;
+    el.style.top = `${screenY.toFixed(0)}px`;
+    this.els.dmgNumbers.appendChild(el);
+    window.setTimeout(() => el.remove(), 680);
+  }
+
+  showDamageDirection(angleRad) {
+    this.arcTimer = 0.52;
+    this.els.dmgArc.style.transform = `translate(-50%, -50%) rotate(${angleRad.toFixed(3)}rad)`;
+    this.els.dmgArc.style.opacity = '1';
+  }
+
+  pushKillFeed(text, tone = 'info') {
+    const item = document.createElement('div');
+    item.className = `kill-feed__item is-${tone}`;
+    item.textContent = text;
+    this.els.killFeed.prepend(item);
+    while (this.els.killFeed.children.length > 4) {
+      this.els.killFeed.lastChild.remove();
+    }
+    window.setTimeout(() => item.remove(), 4200);
+  }
+
+  setBuffs({ instaKill = 0, doubleCoins = 0 }) {
+    let html = '';
+    if (instaKill > 0) {
+      html += `<span class="buff-badge is-insta">☠ INSTA-KILL ${Math.ceil(instaKill)}s</span>`;
+    }
+    if (doubleCoins > 0) {
+      html += `<span class="buff-badge is-coins">● 2× COINS ${Math.ceil(doubleCoins)}s</span>`;
+    }
+    this.els.buffBar.innerHTML = html;
+  }
+
+  showGameOver(wave, kills, title = 'YOU DIED', rows = null) {
     this.els.gameOverTitle.textContent = title;
     this.els.summary.textContent = `Reached Wave ${wave} · ${kills} ${kills === 1 ? 'Kill' : 'Kills'}`;
+    if (Array.isArray(rows) && rows.length > 0) {
+      this.els.scoreboard.innerHTML = `
+        <table>
+          <thead><tr><th>PLAYER</th><th>KILLS</th><th>HS</th><th>REV</th></tr></thead>
+          <tbody>
+            ${rows
+              .map(
+                (r) =>
+                  `<tr><td>${r.name}</td><td>${r.kills}</td><td>${r.headshots}</td><td>${r.revives}</td></tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>
+      `;
+    } else {
+      this.els.scoreboard.innerHTML = '';
+    }
     this.els.gameOver.classList.add('is-visible');
   }
 
@@ -281,6 +348,11 @@ export class GameHUD {
       if (this.toastTimer <= 0) {
         this.els.toast.classList.remove('is-visible');
       }
+    }
+
+    if (this.arcTimer > 0) {
+      this.arcTimer -= dt;
+      this.els.dmgArc.style.opacity = Math.max(0, this.arcTimer / 0.52).toFixed(2);
     }
   }
 

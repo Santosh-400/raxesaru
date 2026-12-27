@@ -62,6 +62,8 @@ export const GRAPHICS_PRESETS = {
 function createDefaultData(defaultQuality = 'high') {
   return {
     coins: 150, // Starter stipend so player can try the Armory immediately
+    bestWave: 1,
+    totalKills: 0,
     graphicsQuality: defaultQuality,
     ownedClothes: ['head_none', 'torso_hoodie', 'gloves_default', 'legs_jeans'],
     equippedOutfit: {
@@ -102,6 +104,8 @@ export class PlayerProfile {
       const parsed = JSON.parse(raw);
       return {
         coins: Number.isFinite(parsed.coins) ? Math.max(0, Math.floor(parsed.coins)) : defaults.coins,
+        bestWave: Number.isFinite(parsed.bestWave) ? Math.max(1, Math.floor(parsed.bestWave)) : 1,
+        totalKills: Number.isFinite(parsed.totalKills) ? Math.max(0, Math.floor(parsed.totalKills)) : 0,
         graphicsQuality: GRAPHICS_PRESETS[parsed.graphicsQuality]
           ? parsed.graphicsQuality
           : defaults.graphicsQuality,
@@ -221,6 +225,26 @@ export class PlayerProfile {
 
   setTouchLayout(layout) {
     this.data.touchLayout = layout;
+    this.save();
+  }
+
+  get bestWave() {
+    return this.data.bestWave || 1;
+  }
+
+  get totalKills() {
+    return this.data.totalKills || 0;
+  }
+
+  recordWave(wave) {
+    if (wave > (this.data.bestWave || 1)) {
+      this.data.bestWave = Math.floor(wave);
+      this.save();
+    }
+  }
+
+  recordKill() {
+    this.data.totalKills = (this.data.totalKills || 0) + 1;
     this.save();
   }
 

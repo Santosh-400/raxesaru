@@ -79,6 +79,7 @@ export class WeaponSystem {
     this.onShootRay = options.onShootRay ?? null;
     this.onAmmoChange = options.onAmmoChange ?? null;
     this.onHitFeedback = options.onHitFeedback ?? null;
+    this.onHitPoint = options.onHitPoint ?? null;
     this.onAudioEvent = options.onAudioEvent ?? null;
     this.onRecoil = options.onRecoil ?? null;
     this.isLockedFn = options.isLockedFn ?? (() => true);
@@ -617,6 +618,16 @@ export class WeaponSystem {
     this._emitAmmo();
   }
 
+  refillAllWeapons() {
+    for (let i = 0; i < WEAPONS.length; i++) {
+      const s = this.getWeaponStats(i);
+      this.ammo[i].mag = s.magSize;
+      this.ammo[i].reserve = s.reserveMax;
+    }
+    this.reloadTimer = 0;
+    this._emitAmmo();
+  }
+
   reload() {
     const w = this.getActiveWeapon();
     const a = this.ammo[this.activeIndex];
@@ -687,6 +698,7 @@ export class WeaponSystem {
         anyHit = true;
         if (res.headshot) anyHeadshot = true;
         if (res.killed) anyKill = true;
+        this.onHitPoint?.(this._impactPt, res.damage ?? (res.headshot ? w.damage * 2 : w.damage), res.headshot);
         // Blood burst on zombie hit
         this._spawnBurst(
           this._impactPt,
