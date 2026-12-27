@@ -294,6 +294,12 @@ export class RemotePlayerManager {
       );
 
       // Lower & tilt rig onto the ground when downed + pulse REVIVE beacon
+      const prevX = entry.rig.root.position.x;
+      const prevZ = entry.rig.root.position.z;
+      const moveDist = Math.hypot(entry.targetPos.x - prevX, entry.targetPos.z - prevZ);
+      const estSpeed = dt > 0 ? moveDist / Math.max(dt, 0.016) : 0;
+      entry.rig.update(dt, estSpeed, entry.isDowned, entry.flashTimer > 0);
+
       const targetRotZ = entry.isDowned ? -1.18 : 0;
       entry.rig.root.rotation.z = THREE.MathUtils.lerp(entry.rig.root.rotation.z, targetRotZ, blend);
       if (entry.isDowned) {

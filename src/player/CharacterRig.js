@@ -1,10 +1,62 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { getClothingById } from '../core/PlayerProfile.js';
 
+const PLAYER_MODEL_URL = '/models/player.glb';
+const TARGET_HEIGHT = 1.75;
+
+let _cachedTemplate = null;
+let _cachedClips = null;
+let _loadPromise = null;
+
+function loadPlayerTemplate() {
+  if (_loadPromise) return _loadPromise;
+  _loadPromise = (async () => {
+    try {
+      const check = await fetch(PLAYER_MODEL_URL, { method: 'HEAD' });
+      if (!check.ok) return null;
+      const contentType = check.headers.get('content-type') || '';
+      if (contentType.includes('text/html')) return null;
+
+      const loader = new GLTFLoader();
+      const gltf = await loader.loadAsync(PLAYER_MODEL_URL);
+      if (!gltf?.scene) return null;
+
+      const scene = gltf.scene;
+      scene.traverse((node) => {
+        if (node.isMesh) {
+          node.castShadow = false;
+          node.receiveShadow = true;
+        }
+      });
+
+      const clips = { idle: null, walk: null, run: null, shoot: null, death: null };
+      for (const clip of gltf.animations || []) {
+        const lower = clip.name.toLowerCase();
+        if (!clips.death && /(death|die|fall|down)/.test(lower)) clips.death = clip;
+        else if (!clips.shoot && /(shoot|fire|aim|attack)/.test(lower)) clips.shoot = clip;
+        else if (!clips.run && /(run|sprint)/.test(lower)) clips.run = clip;
+        else if (!clips.walk && /(walk|move|jog)/.test(lower)) clips.walk = clip;
+        else if (!clips.idle && /(idle|stand|breath)/.test(lower)) clips.idle = clip;
+      }
+
+      _cachedTemplate = scene;
+      _cachedClips = clips;
+      return { template: scene, clips };
+    } catch {
+      return null;
+    }
+  })();
+  return _loadPromise;
+}
+
 /**
- * Modular low-poly humanoid character rig with clean slot groups:
- *   head / torso / gloves / legs
- * Outfits swap dynamically and can be replaced with a custom Blender .glb later.
+ * Modular humanoid character rig with optional rigged /models/player.glb support:
+ *  - Auto-scales and ground-aligns the GLB to 1.75m height.
+ *  - Uses SkeletonUtils.clone() + THREE.AnimationMixer (Idle/Walk/Run/Shoot/Death).
+ *  - Tints clothing materials & attaches unlocked headgear to the Head bone.
+ *  - Silently falls back to procedural slot-based character if player.glb is missing.
  */
 export class CharacterRig {
   constructor() {
@@ -22,20 +74,29 @@ export class CharacterRig {
       boots: new THREE.MeshStandardMaterial({ color: 0x141416, roughness: 0.85 }),
     };
 
-    // Slot groups
+    // Procedural slot groups (always built immediately as instant fallback)
+    this.proceduralGroup = new THREE.Group();
     this.slots = {
       head: new THREE.Group(),
       torso: new THREE.Group(),
       gloves: new THREE.Group(),
       legs: new THREE.Group(),
     };
-    this.slots.head.name = 'Slot_Head';
-    this.slots.torso.name = 'Slot_Torso';
-    this.slots.gloves.name = 'Slot_Gloves';
-    this.slots.legs.name = 'Slot_Legs';
-    this.root.add(this.slots.head, this.slots.torso, this.slots.gloves, this.slots.legs);
+    this.proceduralGroup.add(this.slots.head, this.slots.torso, this.slots.gloves, this.slots.legs);
+    this.root.add(this.proceduralGroup);
+
+    // Optional rigged GLB state
+    this.glbRoot = null;
+    this.mixer = null;
+    this.actions = {};
+    this.activeActionKey = null;
+    this.headBone = null;
+    this.tintableMeshes = [];
+    this.lastOutfit = null;
+    this._disposed = false;
 
     this._buildBaseBody();
+    this._initGLB();
   }
 
   _buildBaseBody() {
@@ -67,12 +128,10 @@ export class CharacterRig {
     armR.position.set(0.33, 1.12, 0);
     this.slots.torso.add(armL, armR);
 
-    // Tactical vest plates
     this.vestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.51, 0.42, 0.3), this.materials.torsoAccent);
     this.vestPlate.position.set(0, 1.11, 0);
     this.slots.torso.add(this.vestPlate);
 
-    // Ghillie collar shoulders
     this.ghillieCollar = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.18, 0.36), this.materials.torsoAccent);
     this.ghillieCollar.position.set(0, 1.32, 0);
     this.slots.torso.add(this.ghillieCollar);
@@ -96,33 +155,139 @@ export class CharacterRig {
     this.slots.legs.add(legL, legR, bootL, bootR);
   }
 
+  async _initGLB() {
+    const loaded = _cachedTemplate
+      ? { template: _cachedTemplate, clips: _cachedClips }
+      : await loadPlayerTemplate();
+    if (!loaded || this._disposed) return;
+
+    const clone = SkeletonUtils.clone(loaded.template);
+
+    // Auto-scale to 1.75m height & align feet flush at y = 0
+    const box = new THREE.Box3().setFromObject(clone);
+    const size = new THREE.Vector3();
+    box.getSize(size);
+    if (size.y > 0.01) {
+      const scale = TARGET_HEIGHT / size.y;
+      clone.scale.setScalar(scale);
+      box.setFromObject(clone);
+      clone.position.y -= box.min.y;
+    }
+
+    // Collect cloneable materials for outfit tinting + locate Head bone
+    this.tintableMeshes = [];
+    clone.traverse((node) => {
+      if (node.isBone && !this.headBone && /head/i.test(node.name)) {
+        this.headBone = node;
+      }
+      if (node.isMesh && node.material) {
+        node.material = Array.isArray(node.material)
+          ? node.material.map((m) => m.clone())
+          : node.material.clone();
+        this.tintableMeshes.push(node);
+      }
+    });
+
+    // Attach optional headgear to Head bone when available
+    if (this.headBone) {
+      this.glbHelmet = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.14, 8), this.materials.headGear);
+      this.glbHelmet.position.set(0, 0.14, 0);
+      this.glbHelmet.visible = false;
+      this.headBone.add(this.glbHelmet);
+    }
+
+    this.glbRoot = clone;
+    this.root.add(clone);
+    this.proceduralGroup.visible = false;
+
+    this.mixer = new THREE.AnimationMixer(clone);
+    this.actions = {};
+    for (const [key, clip] of Object.entries(loaded.clips)) {
+      if (!clip) continue;
+      const action = this.mixer.clipAction(clip);
+      if (key === 'death') {
+        action.setLoop(THREE.LoopOnce, 1);
+        action.clampWhenFinished = true;
+      }
+      this.actions[key] = action;
+    }
+
+    this.setAnimState(this.actions.idle ? 'idle' : this.actions.walk ? 'walk' : null);
+
+    if (this.lastOutfit) {
+      this.applyOutfit(this.lastOutfit);
+    }
+  }
+
+  setAnimState(key) {
+    if (!this.mixer || !key || !this.actions[key] || this.activeActionKey === key) return;
+    const prev = this.activeActionKey ? this.actions[this.activeActionKey] : null;
+    const next = this.actions[key];
+    next.reset().fadeIn(0.18).play();
+    if (prev) prev.fadeOut(0.18);
+    this.activeActionKey = key;
+  }
+
+  update(dt, speed = 0, isDowned = false, isShooting = false) {
+    if (!this.mixer) return;
+    if (isDowned && this.actions.death) {
+      this.setAnimState('death');
+    } else if (isShooting && this.actions.shoot) {
+      this.setAnimState('shoot');
+    } else if (speed > 4.2 && this.actions.run) {
+      this.setAnimState('run');
+    } else if (speed > 0.35 && this.actions.walk) {
+      this.setAnimState('walk');
+    } else if (this.actions.idle) {
+      this.setAnimState('idle');
+    }
+    this.mixer.update(dt);
+  }
+
   applyOutfit(equipped) {
+    this.lastOutfit = equipped;
     const head = getClothingById(equipped.head);
     const torso = getClothingById(equipped.torso);
     const gloves = getClothingById(equipped.gloves);
     const legs = getClothingById(equipped.legs);
 
-    // Head gear visibility & color
+    // Procedural fallback outfit
     this.gearBeanie.visible = head.style === 'beanie';
     this.gearHelmet.visible = head.style === 'helmet' || head.style === 'nvg';
     this.gearNvg.visible = head.style === 'nvg';
     this.materials.headGear.color.setHex(head.color);
     this.materials.visor.color.setHex(head.accent);
 
-    // Torso color & silhouette
     this.materials.torso.color.setHex(torso.color);
     this.materials.torsoAccent.color.setHex(torso.accent);
     this.vestPlate.visible = torso.style === 'vest';
     this.ghillieCollar.visible = torso.style === 'ghillie';
 
-    // Gloves & legs
     this.materials.gloves.color.setHex(gloves.color);
     this.materials.legs.color.setHex(legs.color);
+
+    // GLB outfit tinting + Head bone headgear
+    if (this.glbRoot) {
+      if (this.glbHelmet) {
+        this.glbHelmet.visible = head.style !== 'none';
+      }
+      const torsoColor = new THREE.Color(torso.color);
+      for (const mesh of this.tintableMeshes) {
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const m of mats) {
+          if (m.color && /shirt|torso|body|coat|jacket|suit|vest|cloth/i.test(m.name || mesh.name)) {
+            m.color.copy(torsoColor).lerp(new THREE.Color(0xffffff), 0.25);
+          }
+        }
+      }
+    }
   }
 
   dispose() {
+    this._disposed = true;
+    this.mixer?.stopAllAction();
     this.root.traverse((n) => {
-      if (n.geometry) n.geometry.dispose();
+      if (n.geometry && !this.glbRoot) n.geometry.dispose();
     });
     Object.values(this.materials).forEach((m) => m.dispose());
   }
@@ -153,7 +318,6 @@ export class CharacterPreview {
     rim.position.set(-2.5, 2.0, -2.5);
     this.scene.add(hemi, key, rim);
 
-    // Subtle pedestal disc
     this.pedestal = new THREE.Mesh(
       new THREE.CylinderGeometry(0.72, 0.78, 0.08, 20),
       new THREE.MeshStandardMaterial({ color: 0x16202b, roughness: 0.7, metalness: 0.3 })
@@ -178,13 +342,17 @@ export class CharacterPreview {
   start() {
     if (this.active) return;
     this.active = true;
-    const tick = () => {
+    let last = performance.now();
+    const tick = (now) => {
       if (!this.active) return;
       this.rafId = requestAnimationFrame(tick);
+      const dt = Math.min(0.05, (now - last) * 0.001);
+      last = now;
       this.rig.root.rotation.y += 0.014;
+      this.rig.update(dt, 0, false, false);
       this.renderer.render(this.scene, this.camera);
     };
-    tick();
+    this.rafId = requestAnimationFrame(tick);
   }
 
   stop() {
