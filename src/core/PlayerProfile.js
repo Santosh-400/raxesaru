@@ -37,6 +37,7 @@ export const DEFAULT_TOUCH_LAYOUT = {
   joystick: { x: 13, y: 70, scale: 1.0, opacity: 0.9 },
   fireLeft: { x: 12, y: 38, scale: 0.88, opacity: 0.85 },
   fire: { x: 87, y: 58, scale: 1.05, opacity: 0.92 },
+  aim: { x: 72, y: 58, scale: 0.92, opacity: 0.88 },
   reload: { x: 74, y: 78, scale: 1.0, opacity: 0.88 },
   light: { x: 82, y: 78, scale: 1.0, opacity: 0.88 },
   swap: { x: 90, y: 78, scale: 1.0, opacity: 0.88 },

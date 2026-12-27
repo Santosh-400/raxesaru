@@ -700,6 +700,51 @@ export class HorrorAudio {
     osc.stop(now + 0.28);
   }
 
+  playBloodMoon() {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    // Deep ominous brass/horn drone + distant bell overtone
+    const freqs = [65.4, 98.0, 196.0];
+    freqs.forEach((f, idx) => {
+      const osc = this.ctx.createOscillator();
+      osc.type = idx === 2 ? 'sine' : 'sawtooth';
+      osc.frequency.setValueAtTime(f, now);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.94, now + 2.8);
+
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(idx === 2 ? 1200 : 380, now);
+      lp.frequency.exponentialRampToValueAtTime(140, now + 2.8);
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(idx === 2 ? 0.14 : 0.18, now + 0.35);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 3.1);
+
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + 3.2);
+    });
+  }
+
+  playRadioBeep() {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(1320, now);
+    osc.frequency.setValueAtTime(1680, now + 0.045);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.06, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.11);
+  }
+
   dispose() {
     if (typeof window !== 'undefined') {
       window.removeEventListener('pointerdown', this._onFirstGesture);

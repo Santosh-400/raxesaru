@@ -55,6 +55,18 @@ export class GameHUD {
         <button type="button" class="revive-btn" data-el="reviveBtn">HOLD TO REVIVE</button>
       </div>
 
+      <div class="blood-moon-banner" data-el="bloodBanner">BLOOD MOON RISING</div>
+
+      <div class="quick-chat" data-el="quickChat">
+        <button type="button" class="quick-chat__toggle" data-el="chatToggle" title="Quick Callout (T)">💬</button>
+        <div class="quick-chat__menu" data-el="chatMenu">
+          <button type="button" data-callout="NEED AMMO">NEED AMMO</button>
+          <button type="button" data-callout="COVER ME">COVER ME</button>
+          <button type="button" data-callout="FOLLOW ME">FOLLOW ME</button>
+          <button type="button" data-callout="BOSS HERE">BOSS HERE</button>
+        </div>
+      </div>
+
       <div class="pickup-toast" data-el="toast"></div>
 
       <div class="hud-bottom">
@@ -121,10 +133,30 @@ export class GameHUD {
       dmgNumbers: this.root.querySelector('[data-el="dmgNumbers"]'),
       dmgArc: this.root.querySelector('[data-el="dmgArc"]'),
       scoreboard: this.root.querySelector('[data-el="scoreboard"]'),
+      bloodBanner: this.root.querySelector('[data-el="bloodBanner"]'),
+      quickChat: this.root.querySelector('[data-el="quickChat"]'),
+      chatToggle: this.root.querySelector('[data-el="chatToggle"]'),
+      chatMenu: this.root.querySelector('[data-el="chatMenu"]'),
     };
 
+    this.onCallout = options.onCallout ?? null;
     this.toastTimer = 0;
     this.arcTimer = 0;
+    this.bloodTimer = 0;
+
+    this.els.chatToggle.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.toggleQuickChat();
+    });
+    this.els.chatMenu.querySelectorAll('[data-callout]').forEach((btn) => {
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.onCallout?.(btn.dataset.callout);
+        this.els.chatMenu.classList.remove('is-open');
+      });
+    });
 
     this.onReviveHoldChange = options.onReviveHoldChange ?? null;
     this.hitTimer = 0;
@@ -278,6 +310,20 @@ export class GameHUD {
     this.els.dmgArc.style.opacity = '1';
   }
 
+  setAdsCrosshair(isAds, hasRedDot = false) {
+    this.els.reticle.classList.toggle('is-ads', !!isAds);
+    this.els.reticle.classList.toggle('is-red-dot', !!isAds && !!hasRedDot);
+  }
+
+  showBloodMoonBanner() {
+    this.bloodTimer = 3.8;
+    this.els.bloodBanner.classList.add('is-visible');
+  }
+
+  toggleQuickChat() {
+    this.els.chatMenu.classList.toggle('is-open');
+  }
+
   pushKillFeed(text, tone = 'info') {
     const item = document.createElement('div');
     item.className = `kill-feed__item is-${tone}`;
@@ -353,6 +399,13 @@ export class GameHUD {
     if (this.arcTimer > 0) {
       this.arcTimer -= dt;
       this.els.dmgArc.style.opacity = Math.max(0, this.arcTimer / 0.52).toFixed(2);
+    }
+
+    if (this.bloodTimer > 0) {
+      this.bloodTimer -= dt;
+      if (this.bloodTimer <= 0) {
+        this.els.bloodBanner.classList.remove('is-visible');
+      }
     }
   }
 

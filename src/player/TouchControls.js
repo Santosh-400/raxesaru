@@ -1,6 +1,6 @@
 import { DEFAULT_TOUCH_LAYOUT } from '../core/PlayerProfile.js';
 
-const CONTROL_KEYS = ['joystick', 'fireLeft', 'fire', 'reload', 'light', 'swap', 'ping', 'grenade'];
+const CONTROL_KEYS = ['joystick', 'fireLeft', 'fire', 'aim', 'reload', 'light', 'swap', 'ping', 'grenade'];
 
 /**
  * BGMI / PUBG Mobile-style multi-touch FPS controls with true per-finger tracking:
@@ -24,6 +24,7 @@ export class TouchControls {
     this.onSwapWeapon = options.onSwapWeapon ?? null;
     this.onPing = options.onPing ?? null;
     this.onGrenade = options.onGrenade ?? null;
+    this.onAimToggle = options.onAimToggle ?? null;
     this.onFirstGesture = options.onFirstGesture ?? null;
     this.onEditClose = options.onEditClose ?? null;
 
@@ -65,6 +66,7 @@ export class TouchControls {
 
       <button type="button" class="touch-btn touch-btn--fire touch-btn--fire-left touch-draggable" data-key="fireLeft" data-el="fireLeft">FIRE</button>
       <button type="button" class="touch-btn touch-btn--fire touch-draggable" data-key="fire" data-el="fire">FIRE</button>
+      <button type="button" class="touch-btn touch-draggable" data-key="aim" data-el="aim">AIM</button>
       <button type="button" class="touch-btn touch-draggable" data-key="reload" data-el="reload">R</button>
       <button type="button" class="touch-btn touch-draggable is-lit" data-key="light" data-el="light">LIGHT</button>
       <button type="button" class="touch-btn touch-draggable" data-key="swap" data-el="swap">1/2/3</button>
@@ -95,6 +97,7 @@ export class TouchControls {
       knob: this.root.querySelector('[data-el="knob"]'),
       fireLeft: this.root.querySelector('[data-el="fireLeft"]'),
       fire: this.root.querySelector('[data-el="fire"]'),
+      aim: this.root.querySelector('[data-el="aim"]'),
       reload: this.root.querySelector('[data-el="reload"]'),
       light: this.root.querySelector('[data-el="light"]'),
       swap: this.root.querySelector('[data-el="swap"]'),
@@ -159,6 +162,10 @@ export class TouchControls {
 
   setFlashlightState(enabled) {
     this.els.light.classList.toggle('is-lit', !!enabled);
+  }
+
+  setAimState(enabled) {
+    this.els.aim.classList.toggle('is-lit', !!enabled);
   }
 
   setActive(active) {
@@ -359,6 +366,13 @@ export class TouchControls {
           continue;
         }
 
+        if (hitsEl(this.els.aim, x, y, 8)) {
+          e.preventDefault();
+          this.els.aim.classList.add('is-pressed');
+          this.onAimToggle?.();
+          continue;
+        }
+
         if (hitsEl(this.els.joystick, x, y, 16)) {
           e.preventDefault();
           if (this.joystickTouchId === null) {
@@ -437,6 +451,7 @@ export class TouchControls {
         this.els.swap.classList.remove('is-pressed');
         this.els.ping.classList.remove('is-pressed');
         this.els.grenade.classList.remove('is-pressed');
+        this.els.aim.classList.remove('is-pressed');
       }
     };
 
@@ -463,6 +478,7 @@ export class TouchControls {
       bindMouseFallback(this.els.swap, () => this.onSwapWeapon?.()),
       bindMouseFallback(this.els.ping, () => this.onPing?.()),
       bindMouseFallback(this.els.grenade, () => this.onGrenade?.()),
+      bindMouseFallback(this.els.aim, () => this.onAimToggle?.()),
     ];
   }
 

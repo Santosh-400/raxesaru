@@ -25,6 +25,10 @@ export class ZoneManager {
     this.currentZone = 'outdoor'; // 'outdoor' | 'indoor'
     this.isInsideHouse = false;
     this.elapsed = 0;
+    this.bloodMoonActive = false;
+    this.bloodLightningTimer = 7.0;
+    this._normalFogColor = new THREE.Color(this.fogColor);
+    this._bloodFogColor = new THREE.Color(0x2a0c10);
 
     this.outdoorGroup = new THREE.Group();
     this.outdoorGroup.name = 'OutdoorGroup';
@@ -220,6 +224,11 @@ export class ZoneManager {
     this.stormSky.triggerLightning();
   }
 
+  setBloodMoon(enabled) {
+    this.bloodMoonActive = !!enabled;
+    this.stormSky.setBloodMoon(this.bloodMoonActive);
+  }
+
   update(dt, playerPosition, horrorBoost = false) {
     this.elapsed += dt;
 
@@ -251,6 +260,23 @@ export class ZoneManager {
 
     this.stormSky.update(dt, playerPosition);
     this.map.update(this.elapsed, playerPosition, horrorBoost || this.stormSky.lightningTimer >= 0);
+
+    // Smoothly tint fog & sky horizon crimson during Blood Moon waves
+    const targetCol = this.bloodMoonActive ? this._bloodFogColor : this._normalFogColor;
+    const colBlend = 1 - Math.exp(-1.4 * dt);
+    this.scene.fog.color.lerp(targetCol, colBlend);
+    this.scene.background.lerp(targetCol, colBlend);
+    this.stormSky.uniforms.uHorizonColor.value.copy(this.scene.fog.color);
+    this.grass.setFogColor(this.scene.fog.color);
+
+    // More frequent distant lightning flashes during Blood Moon
+    if (this.bloodMoonActive) {
+      this.bloodLightningTimer -= dt;
+      if (this.bloodLightningTimer <= 0) {
+        this.bloodLightningTimer = 5.5 + Math.random() * 6.5;
+        this.triggerLightning();
+      }
+    }
 
     if (this.grass.group.visible) {
       this.grass.update(dt, playerPosition);

@@ -46,6 +46,7 @@ export class ZombieManager {
     this.intermissionDuration = 12.0;
     this.totalKills = 0;
     this.paused = false;
+    this.bloodMoon = false;
 
     this._buildInstancedMeshes();
     this._dummy = new THREE.Object3D();
@@ -362,8 +363,13 @@ export class ZombieManager {
     this.intermissionTimer = 0;
     this.totalKills = 0;
     this.paused = false;
+    this.bloodMoon = false;
     this._syncInstancedMeshes();
     this._emitWaveState();
+  }
+
+  setBloodMoon(enabled) {
+    this.bloodMoon = !!enabled;
   }
 
   spawnBoss(playerPos, playerCount = 1) {
@@ -618,7 +624,7 @@ export class ZombieManager {
       if (dist > 1.38) {
         z.state = z.staggerTimer > 0 ? 'stagger' : 'chase';
         z.lungeProgress = Math.max(0, z.lungeProgress - dt * 4.0);
-        const speedMult = z.state === 'stagger' ? 0.25 : 1.0;
+        const speedMult = (z.state === 'stagger' ? 0.25 : 1.0) * (this.bloodMoon ? 1.15 : 1.0);
         const step = z.speed * speedMult * dt;
 
         let nx = z.x + (dx / dist) * step;

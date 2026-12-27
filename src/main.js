@@ -176,7 +176,7 @@ app.appendChild(renderer.domElement);
 // Scene & Camera (camera added to scene so attached WeaponSystem viewmodel renders!)
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(
-  68,
+  75,
   window.innerWidth / window.innerHeight,
   0.1,
   140
@@ -199,6 +199,7 @@ let isHoldingReviveBtn = false;
 let grenadeCount = 2;
 let instaKillTimer = 0;
 let doubleCoinsTimer = 0;
+let isBloodMoon = false;
 let matchKills = 0;
 let matchHeadshots = 0;
 let matchRevives = 0;
@@ -246,9 +247,19 @@ function maybeDropPowerUp(type, pos) {
 }
 
 function addRewardCoins(base) {
-  const amount = doubleCoinsTimer > 0 ? base * 2 : base;
+  const bloodBonus = isBloodMoon ? 1.25 : 1.0;
+  const amount = Math.round(base * bloodBonus * (doubleCoinsTimer > 0 ? 2 : 1));
   playerProfile.addCoins(amount);
   return amount;
+}
+
+function sendQuickCallout(text) {
+  const msg = `${network.localName || 'Survivor'}: ${text}`;
+  gameHud.pushKillFeed(msg, 'info');
+  audio.playRadioBeep();
+  if (network.isActive) {
+    network.sendKillFeed(msg, 'info');
+  }
 }
 
 // Procedural Web Audio API engine (unlocked on first Pointer Lock click)
@@ -277,6 +288,9 @@ const gameHud = new GameHUD(document.body, {
   onRestart: () => restartGame(),
   onReviveHoldChange: (holding) => {
     isHoldingReviveBtn = holding;
+  },
+  onCallout: (text) => {
+    sendQuickCallout(text);
   },
 });
 
@@ -442,6 +456,17 @@ const zombies = new ZombieManager(scene, {
     if (state.wave > lastPickupWave && !isGameOver) {
       lastPickupWave = state.wave;
       pickups.spawnForWave(state.wave);
+
+      // Blood Moon on every 3rd wave and every Boss wave (5, 10, 15...)
+      const blood = state.wave >= 3 && (state.wave % 3 === 0 || state.wave % 5 === 0);
+      isBloodMoon = blood;
+      zones.setBloodMoon(blood);
+      zombies.setBloodMoon(blood);
+      if (blood) {
+        audio.playBloodMoon();
+        gameHud.showBloodMoonBanner();
+        gameHud.pushKillFeed(`WAVE ${state.wave}: BLOOD MOON`, 'boss');
+      }
     }
   },
   onZombieGroan: () => audio.playZombieGroan(),
@@ -688,6 +713,11 @@ const weapons = new WeaponSystem(camera, scene, {
     else if (type === 'reload') audio.playReload(isShotgun);
   },
   onRecoil: (pitchKick, yawKick) => player.applyRecoil(pitchKick, yawKick),
+  onAdsChange: (ads, hasRedDot) => {
+    player.setAiming(ads);
+    gameHud.setAdsCrosshair(ads, hasRedDot);
+    touchControls?.setAimState(ads);
+  },
 });
 
 // Single-pass post-processing (vignette, film grain, scare chromatic aberration)
@@ -811,6 +841,9 @@ function ensureTouchControls() {
     },
     onGrenade: () => {
       throwLocalGrenade();
+    },
+    onAimToggle: () => {
+      if (!isGameOver && !isPaused && !shop.isOpen) weapons.toggleAds();
     },
     onEditClose: () => {
       syncPausedAndTouchState();
@@ -1025,6 +1058,9 @@ const onScareKey = (event) => {
   }
   if (event.code === 'KeyG' && !event.repeat) {
     throwLocalGrenade();
+  }
+  if (event.code === 'KeyT' && !event.repeat && hasStarted && !isGameOver && !isPaused) {
+    gameHud.toggleQuickChat();
   }
   if (event.code === 'Escape' && hasStarted && !isGameOver && !shop.isOpen && !touchControls?.editing) {
     setPaused(!isPaused);

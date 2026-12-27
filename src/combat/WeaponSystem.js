@@ -82,8 +82,13 @@ export class WeaponSystem {
     this.onHitPoint = options.onHitPoint ?? null;
     this.onAudioEvent = options.onAudioEvent ?? null;
     this.onRecoil = options.onRecoil ?? null;
+    this.onAdsChange = options.onAdsChange ?? null;
     this.isLockedFn = options.isLockedFn ?? (() => true);
     this.profile = options.profile ?? null;
+    this.isAiming = false;
+    this.adsBlend = 0;
+    this.hipFov = 75;
+    this.adsFov = 56;
 
     this.basePos = new THREE.Vector3(0.22, -0.15, -0.37);
     this.root = new THREE.Group();
@@ -496,16 +501,25 @@ export class WeaponSystem {
 
   _bindEvents() {
     this._onMouseDown = (e) => {
-      if (e.button === 0 && this.enabled && this.isLockedFn()) {
+      if (!this.enabled || !this.isLockedFn()) return;
+      if (e.button === 0) {
         this.mouseDown = true;
         this.shoot();
+      } else if (e.button === 2) {
+        this.setAds(true);
       }
     };
 
     this._onMouseUp = (e) => {
       if (e.button === 0) {
         this.mouseDown = false;
+      } else if (e.button === 2) {
+        this.setAds(false);
       }
+    };
+
+    this._onContextMenu = (e) => {
+      e.preventDefault();
     };
 
     this._onMouseMove = (e) => {
@@ -530,6 +544,7 @@ export class WeaponSystem {
 
     window.addEventListener('mousedown', this._onMouseDown);
     window.addEventListener('mouseup', this._onMouseUp);
+    window.addEventListener('contextmenu', this._onContextMenu);
     window.addEventListener('mousemove', this._onMouseMove);
     window.addEventListener('keydown', this._onKeyDown);
     window.addEventListener('wheel', this._onWheel, { passive: true });
@@ -640,6 +655,18 @@ export class WeaponSystem {
     this._emitAmmo();
   }
 
+  setAds(active) {
+    const next = !!active && this.enabled;
+    if (next === this.isAiming) return;
+    this.isAiming = next;
+    const stats = this.getWeaponStats(this.activeIndex);
+    this.onAdsChange?.(this.isAiming, stats.maxLvl >= 3);
+  }
+
+  toggleAds() {
+    this.setAds(!this.isAiming);
+  }
+
   shoot() {
     if (this.cooldown > 0 || this.reloadTimer > 0) return;
 
@@ -655,8 +682,9 @@ export class WeaponSystem {
 
     a.mag -= 1;
     this.cooldown = w.fireRate;
-    this.recoilZ = w.recoilKickZ;
-    this.recoilRot = w.recoilKickRot;
+    const recoilScale = this.isAiming ? 0.5 : 1.0;
+    this.recoilZ = w.recoilKickZ * recoilScale;
+    this.recoilRot = w.recoilKickRot * recoilScale;
 
     // Pooled muzzle flash
     this.flashTimer = 0.055;
@@ -670,7 +698,7 @@ export class WeaponSystem {
     this._spawnBurst(this._muzzleWorld, 0x8e969f, w.id === 'shotgun' ? 6 : 3, 1.0, -1.6, 0.36);
 
     this.onAudioEvent?.(w.id, w.id === 'shotgun');
-    this.onRecoil?.(w.recoilPitch, w.id === 'shotgun' ? 0.018 : 0.008);
+    this.onRecoil?.(w.recoilPitch * recoilScale, (w.id === 'shotgun' ? 0.018 : 0.008) * recoilScale);
 
     this.camera.getWorldPosition(this._rayOrigin);
     this.camera.getWorldDirection(this._rayDir);
@@ -681,11 +709,12 @@ export class WeaponSystem {
     let anyHeadshot = false;
     let anyKill = false;
 
+    const effSpread = w.spread * (this.isAiming ? 0.5 : 1.0);
     for (let p = 0; p < w.pellets; p++) {
       const dir = this._rayDir.clone();
-      if (w.spread > 0) {
-        dir.addScaledVector(this._right, (Math.random() - 0.5) * w.spread * 2);
-        dir.addScaledVector(this._up, (Math.random() - 0.5) * w.spread * 2);
+      if (effSpread > 0) {
+        dir.addScaledVector(this._right, (Math.random() - 0.5) * effSpread * 2);
+        dir.addScaledVector(this._up, (Math.random() - 0.5) * effSpread * 2);
         dir.normalize();
       }
       const res = this.onShootRay?.(this._rayOrigin, dir, w.damage, w.range);
@@ -771,8 +800,18 @@ export class WeaponSystem {
     this.recoilZ += (0 - this.recoilZ) * decay;
     this.recoilRot += (0 - this.recoilRot) * decay;
 
-    // Walking bob
-    const bobAmp = 0.005 + 0.015 * moveSpeedRatio;
+    // Smooth ADS blend + FOV zoom (75 -> 56)
+    const adsTarget = this.isAiming && this.reloadTimer <= 0 ? 1 : 0;
+    this.adsBlend += (adsTarget - this.adsBlend) * (1 - Math.exp(-14 * dt));
+    const targetFov = THREE.MathUtils.lerp(this.hipFov, this.adsFov, this.adsBlend);
+    if (Math.abs(this.camera.fov - targetFov) > 0.04) {
+      this.camera.fov = targetFov;
+      this.camera.updateProjectionMatrix();
+    }
+
+    // Walking bob (subtler when aiming down sights)
+    const bobScale = THREE.MathUtils.lerp(1.0, 0.28, this.adsBlend);
+    const bobAmp = (0.005 + 0.015 * moveSpeedRatio) * bobScale;
     const bobFreq = isSprinting ? 10.5 : 6.4;
     const bobX = Math.cos(this.bobTime * bobFreq * 0.5) * bobAmp;
     const bobY = Math.sin(this.bobTime * bobFreq) * bobAmp * 0.65;
@@ -781,16 +820,21 @@ export class WeaponSystem {
     const reloadProgress = this.reloadTimer > 0 ? 1 - this.reloadTimer / this.reloadDuration : 0;
     const reloadDip = this.reloadTimer > 0 ? Math.sin(reloadProgress * Math.PI) : 0;
 
+    // Lerp viewmodel to center when ADS
+    const restX = THREE.MathUtils.lerp(this.basePos.x, 0.0, this.adsBlend);
+    const restY = THREE.MathUtils.lerp(this.basePos.y, -0.095, this.adsBlend);
+    const restZ = THREE.MathUtils.lerp(this.basePos.z, -0.31, this.adsBlend);
+
     this.root.position.set(
-      this.basePos.x + this.swayX + bobX - this.sprintBlend * 0.06,
-      this.basePos.y + this.swayY + bobY - this.sprintBlend * 0.065 - reloadDip * 0.16,
-      this.basePos.z + this.recoilZ + this.sprintBlend * 0.04
+      restX + this.swayX * bobScale + bobX - this.sprintBlend * 0.06 * (1 - this.adsBlend),
+      restY + this.swayY * bobScale + bobY - this.sprintBlend * 0.065 * (1 - this.adsBlend) - reloadDip * 0.16,
+      restZ + this.recoilZ + this.sprintBlend * 0.04 * (1 - this.adsBlend)
     );
 
     this.root.rotation.set(
-      this.recoilRot - this.sprintBlend * 0.24 - reloadDip * 0.62,
-      this.sprintBlend * 0.42 + reloadDip * 0.18,
-      -bobX * 1.4 - this.sprintBlend * 0.35 + reloadDip * 0.28
+      this.recoilRot - this.sprintBlend * 0.24 * (1 - this.adsBlend) - reloadDip * 0.62,
+      this.sprintBlend * 0.42 * (1 - this.adsBlend) + reloadDip * 0.18,
+      -bobX * 1.4 - this.sprintBlend * 0.35 * (1 - this.adsBlend) + reloadDip * 0.28
     );
 
     this._updateTracers(dt);
@@ -848,6 +892,7 @@ export class WeaponSystem {
   dispose() {
     window.removeEventListener('mousedown', this._onMouseDown);
     window.removeEventListener('mouseup', this._onMouseUp);
+    window.removeEventListener('contextmenu', this._onContextMenu);
     window.removeEventListener('mousemove', this._onMouseMove);
     window.removeEventListener('keydown', this._onKeyDown);
     window.removeEventListener('wheel', this._onWheel);

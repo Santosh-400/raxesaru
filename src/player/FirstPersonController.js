@@ -19,6 +19,7 @@ export class FirstPersonController {
     this.baseWalkSpeed = this.walkSpeed;
     this.sprintSpeed = options.sprintSpeed ?? 7.4;
     this.isDowned = false;
+    this.isAiming = false;
     this.mouseSensitivity = options.mouseSensitivity ?? 0.0021;
     this.bounds = options.bounds ?? 77;
     this.playerRadius = options.playerRadius ?? 0.38;
@@ -247,6 +248,13 @@ export class FirstPersonController {
     this.flashlight.intensity = value;
   }
 
+  setAiming(aiming) {
+    this.isAiming = !!aiming;
+    if (!this.isDowned) {
+      this.walkSpeed = this.isAiming ? this.baseWalkSpeed * 0.72 : this.baseWalkSpeed;
+    }
+  }
+
   setDowned(downed) {
     this.isDowned = !!downed;
     this.targetEyeHeight = downed ? 0.65 : this.baseEyeHeight;
@@ -300,7 +308,7 @@ export class FirstPersonController {
     const moving = this._moveDir.lengthSq() > 0.0001;
     if (moving) this._moveDir.normalize();
 
-    const sprintActive = !this.isDowned && (this.keys.sprint || this.virtualSprint);
+    const sprintActive = !this.isDowned && !this.isAiming && (this.keys.sprint || this.virtualSprint);
     const targetSpeed = sprintActive ? this.sprintSpeed : this.walkSpeed;
     const targetVx = this._moveDir.x * targetSpeed;
     const targetVz = this._moveDir.z * targetSpeed;

@@ -12,6 +12,7 @@ const STORM_SKY_FRAGMENT = /* glsl */ `
   uniform float uTime;
   uniform float uCloudSpeed;
   uniform float uLightning;
+  uniform float uBloodMoon;
   uniform vec3 uMoonDir;
   uniform vec3 uHorizonColor;
   uniform vec3 uZenithColor;
@@ -70,12 +71,14 @@ const STORM_SKY_FRAGMENT = /* glsl */ `
     float moonHalo = pow(moonCos, 22.0) * 0.42 + pow(moonCos, 160.0) * 0.65;
 
     float cloudBreak = 1.0 - clouds * 0.78;
-    sky += vec3(0.45, 0.60, 0.82) * moonHalo * (0.35 + 0.65 * cloudBreak);
-    sky += vec3(0.92, 0.95, 1.0) * moonDisc * (0.28 + 0.72 * cloudBreak);
+    vec3 moonHaloCol = mix(vec3(0.45, 0.60, 0.82), vec3(0.85, 0.14, 0.16), uBloodMoon);
+    vec3 moonDiscCol = mix(vec3(0.92, 0.95, 1.0), vec3(1.0, 0.28, 0.24), uBloodMoon);
+    sky += moonHaloCol * moonHalo * (0.35 + 0.65 * cloudBreak);
+    sky += moonDiscCol * moonDisc * (0.28 + 0.72 * cloudBreak);
 
-    // Dark storm cloud shading with subtle silver lining near moon
-    vec3 darkCloud = vec3(0.025, 0.036, 0.052);
-    vec3 litCloud = vec3(0.16, 0.22, 0.32);
+    // Dark storm cloud shading with subtle silver/crimson lining near moon
+    vec3 darkCloud = mix(vec3(0.025, 0.036, 0.052), vec3(0.08, 0.018, 0.024), uBloodMoon);
+    vec3 litCloud = mix(vec3(0.16, 0.22, 0.32), vec3(0.36, 0.07, 0.08), uBloodMoon);
     float moonRim = pow(moonCos, 6.0) * (1.0 - clouds * 0.45);
     vec3 cloudColor = mix(darkCloud, litCloud, moonRim * 0.85 + (1.0 - c2) * 0.12);
 
@@ -108,10 +111,12 @@ export class StormSky {
       uTime: { value: 0 },
       uCloudSpeed: { value: this.cloudSpeed },
       uLightning: { value: 0 },
+      uBloodMoon: { value: 0 },
       uMoonDir: { value: new THREE.Vector3(-0.34, 0.36, -0.86).normalize() },
       uHorizonColor: { value: new THREE.Color(options.horizonColor ?? 0x101924) },
       uZenithColor: { value: new THREE.Color(options.zenithColor ?? 0x050910) },
     };
+    this.bloodMoonTarget = 0;
 
     this.material = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
@@ -145,8 +150,13 @@ export class StormSky {
     this.uniforms.uCloudSpeed.value = speed;
   }
 
+  setBloodMoon(enabled) {
+    this.bloodMoonTarget = enabled ? 1.0 : 0.0;
+  }
+
   update(dt, cameraPosition) {
     this.uniforms.uTime.value += dt;
+    this.uniforms.uBloodMoon.value += (this.bloodMoonTarget - this.uniforms.uBloodMoon.value) * (1 - Math.exp(-1.5 * dt));
 
     // Keep dome centered around camera so player never approaches the edge
     if (cameraPosition) {
